@@ -270,4 +270,64 @@
 
     return { group: root, chassis: chassis, wheels: wheels, blinkL: blinkL, blinkR: blinkR, tails: tails, spec: sp };
   };
+
+  // "POLICE" door panel, painted on a canvas
+  function doorTex() {
+    var c = document.createElement("canvas"); c.width = 512; c.height = 128;
+    var g = c.getContext("2d");
+    g.fillStyle = "#f4f4f0"; g.fillRect(0, 0, 512, 128);
+    g.fillStyle = "#1f4fd8"; g.fillRect(0, 92, 512, 14);
+    g.fillStyle = "#101114"; g.font = "900 64px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("POLICE", 256, 50);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  /**
+   * Police interceptor: a sedan with a two-tone livery, push bar and roof light bar.
+   * Returns makeCar's object plus red[] / blue[] (the lit lamp meshes, toggled to flash)
+   * and barY / barZ (where the light bar sits, for glow sprites).
+   */
+  RL.makeCop = function (T) {
+    var car = RL.makeCar("sedan", T.neon ? 0x2a6bff : 0x111216, T, false), sp = car.spec, ch = car.chassis;
+    var M = T._cop || (T._cop = {
+      red: new THREE.MeshBasicMaterial({ color: 0xff1a2a, toneMapped: false }),
+      blue: new THREE.MeshBasicMaterial({ color: 0x2a6bff, toneMapped: false }),
+      redD: new THREE.MeshStandardMaterial({ color: 0x4a0a10, roughness: 0.25, transparent: true, opacity: 0.9 }),
+      blueD: new THREE.MeshStandardMaterial({ color: 0x0a1a4a, roughness: 0.25, transparent: true, opacity: 0.9 }),
+      door: T.neon ? null : new THREE.MeshStandardMaterial({ map: doorTex(), roughness: 0.35, metalness: 0.1 })
+    });
+    function box(w, h, l, mat, x, y, z) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
+      m.position.set(x, y, z);
+      if (T.shadows) m.castShadow = true;
+      ch.add(m);
+      return m;
+    }
+    // white doors with lettering (between the wheel arches)
+    if (M.door) [-1, 1].forEach(function (sd) { box(0.02, 0.5, 1.9, M.door, sd * (sp.hw(0) + 0.008), 0.58, 0); });
+    // push bar
+    var nose = -sp.L / 2;
+    box(1.25, 0.3, 0.07, T.dark, 0, 0.5, nose - 0.08);
+    [-0.4, 0.4].forEach(function (x) { box(0.07, 0.42, 0.12, T.dark, x, 0.48, nose - 0.02); });
+    // light bar on the roof
+    var bx = -0.25, by = sp.top(bx) + 0.04, bz = -bx, red = [], blue = [];
+    box(1.18, 0.07, 0.3, T.dark, 0, by + 0.035, bz);
+    [-1, 1].forEach(function (sd) {
+      var isRed = sd < 0;
+      box(0.5, 0.1, 0.24, isRed ? M.redD : M.blueD, sd * 0.28, by + 0.12, bz);
+      var lit = box(0.52, 0.11, 0.26, isRed ? M.red : M.blue, sd * 0.28, by + 0.12, bz);
+      lit.castShadow = false; lit.visible = false;
+      (isRed ? red : blue).push(lit);
+    });
+    // grille strobes
+    [-1, 1].forEach(function (sd) {
+      var s = box(0.16, 0.05, 0.03, sd < 0 ? M.red : M.blue, sd * 0.3, sp.yb(sp.L / 2 - 0.2) + 0.33, nose - 0.01);
+      s.castShadow = false; s.visible = false;
+      (sd < 0 ? red : blue).push(s);
+    });
+    car.red = red; car.blue = blue; car.barY = by + 0.12; car.barZ = bz;
+    return car;
+  };
 })();

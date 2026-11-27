@@ -6,7 +6,7 @@ A fast, good-looking browser game site. Every game is made for it, runs fully in
 
 | Game | Type | Controls |
 |---|---|---|
-| **Redline Highway** | 3D highway traffic racer (three.js): realistic or neon look, one-way or two-way traffic, optional pedestrians and bikers, nitro, crash physics | ← → ↑ ↓, Shift nitro, C camera |
+| **Redline Highway** | 3D highway traffic racer (three.js): realistic or neon look, one-way or two-way traffic, optional pedestrians and bikers, optional police pursuit, nitro, crash physics | ← → ↑ ↓, Shift nitro, C switch camera (wide, close, bonnet) |
 | **Neon Drift** | 3D synthwave highway dodger (three.js) | ← → / tap the left or right side |
 | **Skyline Stack** | 3D timing tower builder (three.js) | Tap / Space |
 | **Void Swarm** | Wave survival shooter with level-up upgrades | WASD / drag |
@@ -44,10 +44,12 @@ vendor/three.min.js   three.js r159 (MIT)
 
 ## Working on this project
 
-`docs/GUIDE.md` will be coming soon which is the full build guide: architecture, the patterns every game uses, how the 3D and crash physics work, how to test, and what "finished" means here. 
+Read the [build guide](docs/GUIDE.md) before you start. It covers the project's ground rules, the shared code every game uses, how the 3D, crash physics and police chase in Redline Highway work, how to test, and what "finished" means here.
+
+The smoke test loads and plays every page and fails on any error. It needs Playwright installed globally (`npm install -g playwright && npx playwright install chromium`):
 
 ```bash
-NODE_PATH=$(npm root -g) node tools/check.js   # for testing, load and play every page, fail on errors
+NODE_PATH=$(npm root -g) node tools/check.js
 ```
 
 ## Adding a game
@@ -56,4 +58,4 @@ NODE_PATH=$(npm root -g) node tools/check.js   # for testing, load and play ever
 2. In `game.js`, call `Arcade.shell({ id, title, howto, onStart })`. This gives you the HUD, the start and game-over screens, pause and best scores. Use `S.setScore()` / `S.addScore()` and `S.gameOver()`.
 3. Add an entry to `assets/games.js`.
 4. Optional: add a plan to `tools/thumbs.js` and run it (with the site served on :8765) to screenshot a thumbnail.
-5. Run `tools/check.js`. The guide will have more information.
+5. Run `tools/check.js`. See the [build guide](docs/GUIDE.md) for a full template and checklist.

@@ -8,13 +8,14 @@
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
   var mode = store.get("redline:mode", "real"), trafficMode = store.get("redline:traffic", "one"), peopleOn = store.get("redline:people", true);
+  var copsOn = store.get("redline:cops", false);
 
   var S = A.shell({
     id: "redline-highway",
     title: "Redline Highway",
-    howto: "<kbd>&larr;</kbd><kbd>&rarr;</kbd> steer &middot; <kbd>&uarr;</kbd> gas &middot; <kbd>&darr;</kbd> brake &middot; <kbd>Shift</kbd> nitro &middot; <kbd>C</kbd> camera<br>Skim past traffic for <b>close calls</b> &mdash; they refill nitro. On touch, hold a side to steer.",
+    howto: "<kbd>&larr;</kbd><kbd>&rarr;</kbd> steer &middot; <kbd>&uarr;</kbd> gas &middot; <kbd>&darr;</kbd> brake &middot; <kbd>Shift</kbd> nitro &middot; <kbd>C</kbd> change camera<br>Skim past traffic for <b>close calls</b> &mdash; they refill nitro. Never slow down next to a cop. On touch, hold a side to steer.",
     onStart: start,
-    onPause: function () { setEngine(0, 0, 0); }
+    onPause: function () { setEngine(0, 0, 0); setSiren(0, 0); }
   });
 
   /* ------------------------------------------------------- menu options */
@@ -24,12 +25,14 @@
     opt.innerHTML =
       '<div class="rl-row"><span>STYLE</span><div class="seg" data-k="mode"><button type="button" data-v="real">Realistic</button><button type="button" data-v="neon">Neon</button></div></div>' +
       '<div class="rl-row"><span>TRAFFIC</span><div class="seg" data-k="traffic"><button type="button" data-v="one">One-way</button><button type="button" data-v="two">Two-way</button></div></div>' +
-      '<div class="rl-row"><span>PEOPLE</span><div class="seg" data-k="people"><button type="button" data-v="on">Walkers &amp; bikers</button><button type="button" data-v="off">Off</button></div></div>';
+      '<div class="rl-row"><span>PEOPLE</span><div class="seg" data-k="people"><button type="button" data-v="on">Walkers &amp; bikers</button><button type="button" data-v="off">Off</button></div></div>' +
+      '<div class="rl-row"><span>POLICE</span><div class="seg" data-k="cops"><button type="button" data-v="on">Pursuit</button><button type="button" data-v="off">Off</button></div></div>';
     panel.insertBefore(opt, panel.querySelector(".ub-play"));
     function paint() {
       opt.querySelectorAll("button").forEach(function (b) {
         var k = b.parentNode.dataset.k;
-        b.classList.toggle("on", b.dataset.v === (k === "mode" ? mode : k === "traffic" ? trafficMode : peopleOn ? "on" : "off"));
+        var cur = k === "mode" ? mode : k === "traffic" ? trafficMode : k === "people" ? (peopleOn ? "on" : "off") : (copsOn ? "on" : "off");
+        b.classList.toggle("on", b.dataset.v === cur);
       });
     }
     opt.querySelectorAll("button").forEach(function (b) {
@@ -37,9 +40,11 @@
         var k = b.parentNode.dataset.k;
         if (k === "mode") { mode = b.dataset.v; store.set("redline:mode", mode); }
         else if (k === "traffic") { trafficMode = b.dataset.v; store.set("redline:traffic", trafficMode); }
-        else { peopleOn = b.dataset.v === "on"; store.set("redline:people", peopleOn); }
+        else if (k === "people") { peopleOn = b.dataset.v === "on"; store.set("redline:people", peopleOn); }
+        else { copsOn = b.dataset.v === "on"; store.set("redline:cops", copsOn); }
         b.blur(); paint(); sfx.click();
-        if (!S.playing && k !== "people") { build(); toAttract(); }
+        if (!S.playing && (k === "mode" || k === "traffic")) { build(); toAttract(); }
+        else if (!S.playing && k === "cops") toAttract();
       });
     });
     paint();
@@ -59,7 +64,9 @@
   });
 
   var hudEl = document.getElementById("hud"), spdEl = document.querySelector("#spd b"), nosEl = document.querySelector(".nos i"),
-    dmgEl = document.querySelector(".dmg i"), tagEl = document.getElementById("tag"), touchEl = document.getElementById("touch");
+    dmgEl = document.querySelector(".dmg i"), tagEl = document.getElementById("tag"), touchEl = document.getElementById("touch"),
+    nosBar = document.querySelector(".bar.nos"), copEl = document.getElementById("cop"), starsEl = copEl.querySelector(".stars"),
+    bustEl = copEl.querySelector(".bust"), bustFill = copEl.querySelector(".bust i"), warnEl = document.getElementById("copwarn");
 
   /* --------------------------------------------------------------- state */
   var world = null, T = null, lanes = [], built = "";
@@ -68,7 +75,8 @@
   var bodies = [];              // rigid bodies (wrecks)
   var chunks = [];              // debris + loose wheels
   var state = "attract", frameV = 0, crashT = 0, dist = 0, score = 0, combo = 0, comboT = 0, closeCalls = 0, topSpeed = 0, t = 0;
-  var camMode = 0, camX = 0, shake = 0, tagText = "";
+  var camMode = store.get("redline:cam", 0) % 3; // 0 wide chase (default), 1 close chase, 2 bonnet
+  var camX = 0, shake = 0, tagText = "";
 
   var SPAWN_Z = -600, TYPES = ["sedan", "sedan", "sedan", "hatch", "hatch", "suv", "suv", "van", "truck", "sports"];
 
@@ -165,7 +173,7 @@
     lanes = two
       ? [{ x: -5.4, dir: -1, speed: 26 }, { x: -1.8, dir: -1, speed: 31 }, { x: 1.8, dir: 1, speed: 31 }, { x: 5.4, dir: 1, speed: 26 }]
       : [{ x: -5.4, dir: 1, speed: 37 }, { x: -1.8, dir: 1, speed: 33 }, { x: 1.8, dir: 1, speed: 29 }, { x: 5.4, dir: 1, speed: 25 }];
-    traffic = []; pool = {}; bodies = []; chunks = []; people = []; debrisGeo = null; P = null;
+    traffic = []; pool = {}; bodies = []; chunks = []; people = []; cops = []; copPool = []; debrisGeo = null; P = null;
     buildFx();
     makePlayer();
     built = mode + trafficMode;
@@ -190,7 +198,8 @@
     }
     P = {
       car: car, mesh: car.group, x: 1.8, z: 0, vx: 0, speed: 0, steer: 0, accel: 0, damage: 0, nitro: 0.5, boosting: false,
-      hw: spec.W / 2, hl: spec.L / 2, hh: 0.6, mass: 1400, body: null, hitCd: 0, smokeT: 0
+      hw: spec.W / 2, hl: spec.L / 2, hh: 0.6, mass: 1400, body: null, hitCd: 0, smokeT: 0,
+      boostK: 0, nosLock: false   // boostK eases flames/camera in and out; nosLock = tank ran dry, wait for a refill
     };
     car.group.position.set(P.x, 0, 0);
   }
@@ -243,7 +252,7 @@
   function updateTraffic(dt) {
     var i, j, e, o, driving = state === "drive";
     // spawning
-    if (driving) {
+    if (driving && !copTest) {
       var nFwd = 0;
       for (i = 0; i < lanes.length; i++) if (lanes[i].dir > 0) nFwd++;
       for (i = 0; i < lanes.length; i++) {
@@ -274,7 +283,11 @@
         var ahead = (e.z - o.z) * e.dir; // >0 when o is in front of e
         if (ahead > 0 && ahead < 26 + e.speed * 0.6) want = Math.min(want, o.dir === e.dir ? o.speed - (ahead < 12 ? 3 : 0) : 0);
       }
-      if (driving && e.dir > 0 && Math.abs(P.x - e.x) < 1.7 && e.z > 0 && e.z < 26 + e.speed * 0.6) want = Math.min(want, Math.max(0, P.speed - (e.z < 12 ? 3 : 0)));
+      if ((driving || state === "busted") && e.dir > 0 && Math.abs(P.x - e.x) < 1.7 && e.z > 0 && e.z < 26 + e.speed * 0.6) want = Math.min(want, Math.max(0, P.speed - (e.z < 12 ? 3 : 0)));
+      for (j = 0; j < cops.length; j++) {
+        var cp = cops[j], ac = (e.z - cp.z) * e.dir;
+        if (!cp.body && Math.abs(cp.x - e.x) < 1.9 && ac > 0 && ac < 26 + e.speed * 0.6) want = Math.min(want, e.dir > 0 ? Math.max(0, cp.speed - (ac < 12 ? 3 : 0)) : 0);
+      }
       for (j = 0; j < people.length; j++) {
         var pp = people[j], ap = (e.z - pp.z) * e.dir;
         if (!pp.hit && pp.kind === "cross" && ap > 0 && ap < 60 && Math.abs(pp.x - e.x) < 2.4) want = Math.min(want, Math.max(0, (ap - 9) * 0.6));
@@ -429,6 +442,7 @@
     P.speed *= heavy ? 0.88 : 0.96;
     combo = 0; comboT = 0;
     score = Math.max(0, score - 300);
+    if (copsOn) heat += 0.3; // hit-and-run draws more police
     shake = Math.max(shake, heavy ? 0.7 : 0.45);
     sfx.hit();
     if (heavy) sparks(p.x, 0.5, 0, 24, 0, 2, -P.speed * 0.8, 6);
@@ -492,6 +506,321 @@
         if (!b.light && b.pos.y < 2.2 && Math.abs(b.pos.x - p.x) < b.he.x + p.hw && Math.abs(b.pos.z - p.z) < b.he.z + p.hl && b.vel.lengthSq() > 9) fling(p, b.vel.x, b.vel.z);
       }
       if (!p.hit && (p.z > 60 || p.z < -900)) { removePerson(p); people.splice(i, 1); }
+    }
+  }
+
+  /* -------------------------------------------------------------- police */
+  // Pursuit mode (POLICE row on the start panel). Cops follow the moving-frame rule
+  // like everything else. Each cop has a slot relative to the player: alongside (the
+  // "ram" role) or ahead (the "box" role). A clamped proportional controller turns
+  // "distance to slot" into a ground speed, and a lane picker steers around traffic.
+  // Fairness rules:
+  //  - cops spawn out of sight (75 m behind, or at the fog line) in a lane clear of traffic
+  //  - closing speed on the player is capped near contact, so a cop arriving from
+  //    behind bumps or scrapes you instead of causing an instant wreck
+  //  - cop top speed stays below the player's nitro top speed at every heat level,
+  //    so escaping is always possible
+  //  - BUSTED needs a cop close by (10 m behind to 14 m ahead) while you are under
+  //    54 km/h for 2.4 s; the meter drains again as soon as you get moving
+  var cops = [], copPool = [], heat = 0, copT = 0, bust = 0, takedowns = 0, sirenPh = 0, lastLvl = 0, pursuit = false, copsSeen = false;
+  var COP_LANES = [-5.4, -1.8, 1.8, 5.4], MAX_COPS = [0, 1, 2, 2, 3, 4], BUST_T = 2.4;
+  var copTest = A.params.has("coptest"); // dev aid: no traffic, heat 2, cops arrive at once
+  var copUi = "", starLvl = 0, bustTxt = "", warnTxt = "";
+  function heatLvl() { return Math.min(5, 1 + Math.floor(heat)); }
+  function copVmax() { return 86 + heatLvl() * 6; } // 92..116 m/s (player 105, nitro 140)
+
+  function copGlow(car, col, x) {
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: col, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+    s.position.set(x, car.barY, car.barZ); s.scale.set(2.3, 2.3, 1); s.visible = false;
+    car.chassis.add(s);
+    return s;
+  }
+  function getCop() {
+    var c = copPool.pop();
+    if (!c) {
+      var car = RL.makeCop(T), sp = car.spec;
+      car.red.push(copGlow(car, 0xff2030, -0.3));
+      car.blue.push(copGlow(car, 0x3070ff, 0.3));
+      scene.add(car.group);
+      c = { car: car, mesh: car.group, hw: sp.W / 2, hl: sp.L / 2, hh: sp.H / 2, mass: 1750, wr: sp.wheelR, dir: 1, isCop: true };
+    }
+    c.mesh.visible = true;
+    c.mesh.quaternion.identity();
+    c.car.chassis.rotation.set(0, 0, 0);
+    return c;
+  }
+  function spawnCop(z) {
+    var bestX = null, bestD = -1e9, i, j;
+    for (i = 0; i < COP_LANES.length; i++) {
+      var x = COP_LANES[i], d = 200;
+      for (j = 0; j < traffic.length; j++) if (Math.abs(traffic[j].x - x) < 2.6) d = Math.min(d, Math.abs(traffic[j].z - z));
+      for (j = 0; j < cops.length; j++) if (Math.abs(cops[j].x - x) < 2.6) d = Math.min(d, Math.abs(cops[j].z - z));
+      if (d < 22) continue; // never spawn inside or on top of another car
+      d -= Math.abs(x - P.x) * 3 + Math.random() * 6;
+      if (d > bestD) { bestD = d; bestX = x; }
+    }
+    if (bestX === null) return null;
+    var c = getCop();
+    c.x = bestX; c.z = z; c.vx = 0; c.lat = 0; c.body = null; c.hitCd = 0; c.backT = 0; c.ph = Math.random() * 3;
+    c.speed = z > 0 ? P.speed + 10 : Math.max(15, P.speed - 30); c.vz = -c.speed;
+    c.role = cops.length % 2 ? "box" : "ram";
+    c.mesh.rotation.set(0, 0, 0);
+    c.mesh.position.set(c.x, 0, c.z);
+    cops.push(c);
+    return c;
+  }
+  function releaseCop(c) {
+    c.mesh.visible = false;
+    if (c.body) { var k = bodies.indexOf(c.body); if (k >= 0) bodies.splice(k, 1); c.body = null; }
+    copPool.push(c);
+  }
+  function clearCops() {
+    for (var i = 0; i < cops.length; i++) releaseCop(cops[i]);
+    cops.length = 0;
+  }
+
+  // nearest threat ahead of cop c in the band around x. Sets scanD (gap in metres,
+  // negative = already alongside) and scanV (its ground speed). hz stretches the horizon.
+  var scanD = 0, scanV = 0;
+  function threat(c, x, hz, ox, oz, ohw, ohl, ov) {
+    if (Math.abs(ox - x) > ohw + c.hw + 0.35) return;
+    var gap = c.z - oz - c.hl - ohl;                                     // forward is -z
+    if (gap < -(c.hl + ohl) * 1.6) return;                               // it is behind us
+    if (gap > 0 && gap > (10 + Math.max(0, c.speed - ov) * 1.4) * hz) return; // not a threat yet
+    if (gap < scanD) { scanD = gap; scanV = ov; }
+  }
+  function scan(c, x, hz, withP) {
+    var i, o;
+    scanD = 1e9; scanV = 0;
+    for (i = 0; i < traffic.length; i++) { o = traffic[i]; if (!o.body) threat(c, x, hz, o.x, o.z, o.hw, o.hl, -o.vz); }
+    for (i = 0; i < bodies.length; i++) { o = bodies[i]; if (!o.light) threat(c, x, hz, o.pos.x, o.pos.z, o.he.x + 0.4, o.he.z, -o.vel.z); }
+    for (i = 0; i < people.length; i++) { o = people[i]; if (!o.hit) threat(c, x, hz, o.x, o.z, o.hw, o.hl, -o.vz); }
+    for (i = 0; i < cops.length; i++) { o = cops[i]; if (o !== c && !o.body) threat(c, x, hz, o.x, o.z, o.hw, o.hl, o.speed); }
+    if (withP) threat(c, x, hz, P.x, 0, P.hw, P.hl, P.speed);
+    return scanD;
+  }
+
+  function takedown(c) {
+    if (state !== "drive" || c.z > 160 || c.z < -400) return;
+    takedowns++;
+    var pts = 1000 * heatLvl();
+    score += pts; heat += 0.25;
+    P.nitro = Math.min(1, P.nitro + 0.3);
+    sfx.levelup();
+    A.popup("COP TAKEDOWN  +" + A.fmt(pts), window.innerWidth / 2, window.innerHeight * 0.3, "#5aa8ff", 26);
+  }
+  function wreckCop(c, other) { toBody(c); impact(c.body, other); takedown(c); }
+
+  function busted() {
+    if (state !== "drive") return;
+    state = "busted"; crashT = 0;
+    P.boosting = false;
+    flames.forEach(function (f) { f.visible = false; });
+    hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = ""; tagText = "";
+    setEngine(0, 0, 0);
+    sfx.tone(520, 0.18, "square", 0.18, 0); sfx.tone(390, 0.45, "square", 0.18, -60, 0.2);
+    A.popup("BUSTED", window.innerWidth / 2, window.innerHeight * 0.4, "#5aa8ff", 56);
+    S.setScore(Math.floor(score));
+    setTimeout(function () { sfx.over(); S.gameOver('<div class="rl-busted">BUSTED</div>' + statsHtml()); }, 2300);
+  }
+
+  var BUSTED_SLOTS = [[0, 7.5], [-3.4, 1.5], [3.4, -2.5], [0, -8]];
+  function updateCops(dt) {
+    var driving = state === "drive", i, j, c, o, lvl = heatLvl();
+    sirenPh += dt;
+    if (driving && copsOn) {
+      heat += dt / 32 * (P.speed > 83 ? 1.5 : 1); // over 300 km/h draws heat faster
+      lvl = heatLvl();
+      if (lvl < lastLvl) lastLvl = lvl;
+      if (lvl > lastLvl) {
+        if (lastLvl > 0) { A.popup("HEAT LEVEL " + lvl, window.innerWidth / 2, window.innerHeight * 0.26, "#5aa8ff", 22); sfx.power(); }
+        lastLvl = lvl;
+      }
+      var active = 0;
+      for (i = 0; i < cops.length; i++) if (!cops[i].body) active++;
+      copT -= dt;
+      if (copT <= 0 && active < MAX_COPS[lvl]) {
+        if (spawnCop(lvl >= 3 && Math.random() < 0.3 ? SPAWN_Z : 75)) {
+          copT = rnd(5, 9) * (1.3 - lvl * 0.1);
+          if (!copsSeen) { copsSeen = true; A.popup("POLICE IN PURSUIT", window.innerWidth / 2, window.innerHeight * 0.3, "#5aa8ff", 24); }
+        } else copT = 0.5;
+      }
+    }
+
+    var near = false, chase = false, sirenD = 1e9, sirenRel = 0, warn = null, warnQ = 0;
+    for (i = cops.length - 1; i >= 0; i--) {
+      c = cops[i];
+      // light bar: double flash red, then double flash blue
+      var q = Math.floor((sirenPh + c.ph) * 10) % 6, rOn = q === 0 || q === 2, bOn = q === 3 || q === 5;
+      for (j = 0; j < c.car.red.length; j++) c.car.red[j].visible = rOn;
+      for (j = 0; j < c.car.blue.length; j++) c.car.blue[j].visible = bOn;
+      if (c.body) {
+        if (c.body.pos.z > 120 || c.body.pos.z < -900) { releaseCop(c); cops.splice(i, 1); }
+        continue;
+      }
+      if (c.hitCd > 0) c.hitCd -= dt;
+      if (c.backT > 0) c.backT -= dt;
+
+      // 1. where this cop wants to be: slotZ (relative to the player) and lateral target tx
+      var slotZ = 0, tx = c.x, withP = true, lim = RL.ROAD_LIMIT - c.hw;
+      if (driving) {
+        var close = c.z < 32 && c.z > -8, sd = c.x >= P.x ? 1 : -1;
+        if (Math.abs(P.x + sd * 2.6) > lim) sd = -sd;
+        if (c.role === "box" && close) {
+          slotZ = -12;
+          tx = c.z < -P.hl - c.hl - 1 ? P.x : P.x + sd * 3.2; // pass alongside, then cut in front
+        } else if (close) {
+          slotZ = 0.4; withP = false;
+          var off = P.hw + c.hw + 0.5;
+          if (c.backT > 0) off = 3.6;                                              // peel off after a hit
+          else if (Math.abs(c.z) < 2.8 && c.hitCd <= 0) off = P.hw + c.hw - 0.35;  // swing in for the ram
+          tx = P.x + sd * off;
+        } else tx = P.x + sd * 2.8;
+      } else if (state === "busted") {
+        var sl = BUSTED_SLOTS[i % 4];
+        slotZ = sl[1]; tx = P.x + sl[0]; withP = false;
+      } else if (state === "crash") {
+        slotZ = P.body.pos.z + 14 + i * 7; tx = P.body.pos.x + (i % 2 ? 3 : -3);
+      } else { slotZ = 9; tx = -1.8; withP = false; } // attract: tailing the player
+      tx = clamp(tx, -lim, lim);
+
+      // 2. speed from slot distance: clamped proportional controller
+      var err = c.z - slotZ, rel = clamp(err * 1.1, -45, 38);
+      if (err > 0 && err < 16) rel = Math.min(rel, 2.5 + err * 0.55); // soft final approach from behind
+      // (they may back up slowly when the player has nearly stopped, so a cop that overshot can still close in)
+      var want = clamp(frameV + rel, frameV < 12 ? -7 : 0, copVmax());
+
+      // 3. steer around whatever is ahead: pick the clearest nearby lane
+      if (driving || state === "crash") {
+        var dHere = scan(c, c.x, 1, withP), vHere = scanV;
+        if (dHere < 1e9) {
+          var bestX = c.x, bestS = -1e9;
+          for (j = 0; j <= COP_LANES.length; j++) {
+            var lx = j < COP_LANES.length ? COP_LANES[j] : tx;
+            if (Math.abs(lx - c.x) > 4) continue;
+            var sc = Math.min(scan(c, lx, 2.2, withP), 300) - Math.abs(lx - tx) * 0.8 - Math.abs(lx - c.x) * 1.5;
+            if (sc > bestS) { bestS = sc; bestX = lx; }
+          }
+          tx = bestX;
+          want = Math.min(want, Math.max(0, vHere + (dHere - 7) * 0.8)); // still in its lane: brake for it
+        }
+      }
+
+      // 4. integrate
+      var maxLat = (3.5 + Math.min(9, c.speed * 0.09)) * (c.role === "box" ? 0.7 : 1);
+      c.vx += (clamp((tx - c.x) * 2.4, -maxLat, maxLat) - c.vx) * Math.min(1, dt * 5);
+      c.x += c.vx * dt;
+      if (Math.abs(c.x) > lim) { c.x = clamp(c.x, -lim, lim); c.vx = 0; c.speed *= 1 - 0.4 * dt; }
+      if (c.speed > want) c.speed = Math.max(want, c.speed - 30 * dt);
+      else c.speed = Math.min(want, c.speed + (6 + 16 * Math.max(0, 1 - Math.pow(c.speed / (copVmax() + 8), 2))) * dt);
+      c.vz = -c.speed; c.lat = c.vx;
+      c.z += (c.vz + frameV) * dt;
+      c.mesh.position.set(c.x, 0, c.z);
+      c.mesh.rotation.y = -c.vx * 0.022;
+      c.car.chassis.rotation.z = c.vx * 0.012;
+      var spin = c.speed * dt / c.wr;
+      for (j = 0; j < c.car.wheels.length; j++) {
+        var wh = c.car.wheels[j];
+        wh.mesh.rotation.x -= spin;
+        if (wh.front) wh.pivot.rotation.y = -c.vx * 0.03;
+      }
+
+      // 5. contact with the player: graded like traffic (scrape / bump / crash)
+      if (driving) {
+        var dx = P.x - c.x, ox = P.hw + c.hw - Math.abs(dx), oz = P.hl + c.hl - Math.abs(c.z);
+        if (ox > 0 && oz > 0) {
+          var dv = Math.abs(P.speed - c.speed), sg = dx >= 0 ? 1 : -1;
+          if (ox < 0.6 && ox < oz && dv < 30) {
+            P.x += sg * ox * 0.75; c.x -= sg * (ox * 0.25 + 0.1); c.vx = -sg * 2;
+            if (c.hitCd <= 0) {
+              c.hitCd = 2.2; c.backT = 1.5;
+              P.damage += 4 + dv * 0.3; P.speed *= 0.95; P.steer = sg * 0.6;
+              sparks(P.x - sg * P.hw, 0.6, clamp(c.z, -2, 2), 24, sg * 3, 2, -P.speed * 0.7, 6);
+              shake = Math.max(shake, 0.6); sfx.hit();
+              A.popup("RAMMED", window.innerWidth / 2, window.innerHeight * 0.44, "#5aa8ff", 18);
+            }
+          } else if (oz <= ox && dv < 14) {
+            var front = c.z < 0;
+            if (front) P.speed = Math.max(0, c.speed - 2);
+            else { P.speed = Math.max(P.speed, c.speed); c.speed = P.speed - 3; }
+            c.z += (front ? -1 : 1) * (oz + 0.05);
+            if (c.hitCd <= 0) { c.hitCd = 0.8; P.damage += 5 + dv; shake = Math.max(shake, 0.4); sfx.hit(); sparks(P.x, 0.5, front ? -P.hl : P.hl, 12, 0, 2, -P.speed, 4); }
+          } else { crash(c); driving = false; continue; }
+        }
+      }
+
+      // 6. contact with traffic and wrecks (a takedown), people and other cops
+      var wrecked = false;
+      for (j = 0; j < traffic.length && !wrecked; j++) {
+        o = traffic[j];
+        if (o.body) continue;
+        var ex = c.x - o.x, oxx = c.hw + o.hw - Math.abs(ex), ozz = c.hl + o.hl - Math.abs(c.z - o.z);
+        if (oxx <= 0 || ozz <= 0) continue;
+        if (oxx < 0.5 && oxx < ozz && Math.abs(c.vz - o.vz) < 22) { c.x += (ex >= 0 ? 1 : -1) * oxx; c.speed *= 0.97; }
+        else { toBody(o); wreckCop(c, o.body); wrecked = true; }
+      }
+      for (j = 0; j < bodies.length && !wrecked; j++) {
+        o = bodies[j];
+        if (o.light || o === c.body) continue;
+        if (o.pos.y < 2.4 && Math.abs(o.pos.x - c.x) < c.hw + o.he.x * 0.9 && Math.abs(o.pos.z - c.z) < c.hl + o.he.z * 0.8) { wreckCop(c, o); wrecked = true; }
+      }
+      if (wrecked) continue;
+      for (j = 0; j < people.length; j++) {
+        o = people[j];
+        if (!o.hit && Math.abs(o.x - c.x) < o.hw + c.hw && Math.abs(o.z - c.z) < o.hl + c.hl) fling(o, c.vx, c.vz);
+      }
+      for (j = 0; j < cops.length; j++) {
+        o = cops[j];
+        if (o === c || o.body) continue;
+        var cx3 = c.x - o.x, ox3 = c.hw + o.hw - Math.abs(cx3), oz3 = c.hl + o.hl - Math.abs(c.z - o.z);
+        if (ox3 <= 0 || oz3 <= 0) continue;
+        if (ox3 < oz3) c.x += (cx3 >= 0 ? 1 : -1) * ox3 * 0.5;
+        else if (c.z > o.z) { c.z += oz3 * 0.5; c.speed = Math.min(c.speed, o.speed); }
+      }
+
+      // 7. escape, busted check, siren source, rear-view warning
+      if (driving && c.z > 230) {
+        releaseCop(c); cops.splice(i, 1);
+        score += 400; heat = Math.max(0, heat - 0.2);
+        sfx.coin(0.7);
+        A.popup("LOST ONE  +400", window.innerWidth / 2, window.innerHeight * 0.34, "#5aa8ff", 20);
+        continue;
+      }
+      if (c.z < -900 || c.z > 400) { releaseCop(c); cops.splice(i, 1); continue; }
+      if (Math.abs(c.z) < 150) chase = true;
+      if (c.z < 10 && c.z > -14 && Math.abs(c.x - P.x) < 4.6) near = true;
+      var cd = Math.hypot(c.x - P.x, c.z);
+      if (cd < sirenD) { sirenD = cd; sirenRel = c.z > 0 ? c.speed - frameV : frameV - c.speed; }
+      if (c.z > 3.5 && c.z < 90 && (!warn || c.z < warn.z)) { warn = c; warnQ = q; }
+    }
+    pursuit = chase && driving;
+
+    if (driving) {
+      if (near && P.speed < 15) bust = Math.min(BUST_T, bust + dt); else bust = Math.max(0, bust - dt * 0.7);
+      if (bust >= BUST_T) busted();
+    }
+
+    // siren: a wail far away, a fast yelp up close, a little doppler
+    var sv = S.playing && sirenD < 1e9 ? clamp(1 - sirenD / 260, 0, 1) : 0;
+    var sf = sirenD < 30 ? 700 + 520 * ((sirenPh * 3.4) % 1) : 640 + 480 * (0.5 - 0.5 * Math.cos(sirenPh * Math.PI / 1.4));
+    setSiren(sv, sf * (1 + clamp(sirenRel / 340, -0.12, 0.12)));
+
+    // HUD: heat stars, busted meter, flashing glow at the bottom when a cop is right behind
+    var showUi = copsOn && state === "drive" ? "on" : "";
+    if (showUi !== copUi) { copUi = showUi; copEl.classList.toggle("on", !!showUi); }
+    if (lvl !== starLvl) {
+      starLvl = lvl;
+      var st = "";
+      for (j = 1; j <= 5; j++) st += "<i" + (j <= lvl ? ' class="lit"' : "") + ">&#9733;</i>";
+      starsEl.innerHTML = st;
+    }
+    var bt = (bust / BUST_T * 100).toFixed(0);
+    if (bt !== bustTxt) { bustTxt = bt; bustFill.style.width = bt + "%"; bustEl.classList.toggle("on", bust > 0.01); }
+    var wt = warn && state === "drive" ? (1 - (warn.z - 3.5) / 86.5).toFixed(2) + "|" + (50 + clamp((warn.x - camX) * 5, -38, 38)).toFixed(1) + "|" + (warnQ < 3 ? "r" : "b") : "";
+    if (wt !== warnTxt) {
+      warnTxt = wt;
+      if (!wt) warnEl.style.opacity = 0;
+      else { var wp = wt.split("|"); warnEl.style.opacity = wp[0]; warnEl.style.left = wp[1] + "%"; warnEl.className = wp[2]; }
     }
   }
 
@@ -684,13 +1013,13 @@
     }
     sfx.boom();
     setEngine(0, 0, 0);
-    hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = "";
+    hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = ""; tagText = "";
     S.setScore(Math.floor(score));
-    var km = (dist / 1000).toFixed(1);
-    setTimeout(function () {
-      sfx.over();
-      S.gameOver('<div class="rl-stats"><div>' + km + '<small>KM</small></div><div>' + Math.round(topSpeed * 3.6) + '<small>TOP KM/H</small></div><div>' + closeCalls + "<small>CLOSE CALLS</small></div></div>");
-    }, 2300);
+    setTimeout(function () { sfx.over(); S.gameOver(statsHtml()); }, 2300);
+  }
+  function statsHtml() {
+    return '<div class="rl-stats"><div>' + (dist / 1000).toFixed(1) + '<small>KM</small></div><div>' + Math.round(topSpeed * 3.6) + '<small>TOP KM/H</small></div><div>' + closeCalls + "<small>CLOSE CALLS</small></div>" +
+      (copsOn ? "<div>" + takedowns + "<small>TAKEDOWNS</small></div>" : "") + "</div>";
   }
 
   /* --------------------------------------------------------------- audio */
@@ -714,6 +1043,20 @@
     var src = c.createBufferSource(); src.buffer = buf; src.loop = true;
     eng.wf.type = "bandpass"; eng.wf.frequency.value = 600; eng.wf.Q.value = 0.4; eng.wind.gain.value = 0;
     src.connect(eng.wf); eng.wf.connect(eng.wind); eng.wind.connect(a.master); src.start();
+    // siren: a sawtooth and a slightly detuned square through a low-pass, pitch driven by updateCops
+    eng.sg = c.createGain(); eng.sg.gain.value = 0;
+    var sf = c.createBiquadFilter(), g2 = c.createGain();
+    sf.type = "lowpass"; sf.frequency.value = 2400; g2.gain.value = 0.35;
+    eng.so = c.createOscillator(); eng.so.type = "sawtooth"; eng.so.frequency.value = 700;
+    eng.so2 = c.createOscillator(); eng.so2.type = "square"; eng.so2.frequency.value = 702;
+    eng.so.connect(sf); eng.so2.connect(g2); g2.connect(sf); sf.connect(eng.sg); eng.sg.connect(a.master);
+    eng.so.start(); eng.so2.start();
+  }
+  function setSiren(v, f) {
+    if (!eng || !eng.sg) return;
+    var now = eng.ctx.currentTime;
+    eng.sg.gain.setTargetAtTime(v * 0.05, now, 0.08);
+    if (f > 0) { eng.so.frequency.setTargetAtTime(f, now, 0.012); eng.so2.frequency.setTargetAtTime(f * 1.004, now, 0.012); }
   }
   var GEARS = [17, 30, 46, 64, 84, 140];
   function setEngine(v, throttle, vol) {
@@ -733,7 +1076,7 @@
   var keys = {}, pointers = {}, touchSteer = 0, touchMode = false, tBrake = false, tNitro = false;
   window.addEventListener("keydown", function (e) {
     keys[e.key.toLowerCase()] = true;
-    if (e.key.toLowerCase() === "c" && S.playing) camMode = 1 - camMode;
+    if (e.key.toLowerCase() === "c" && S.playing) { camMode = (camMode + 1) % 3; store.set("redline:cam", camMode); }
   });
   window.addEventListener("keyup", function (e) { keys[e.key.toLowerCase()] = false; });
   function updTouch() { var d = 0; for (var id in pointers) d += pointers[id]; touchSteer = clamp(d, -1, 1); }
@@ -756,6 +1099,7 @@
   /* ---------------------------------------------------------------- flow */
   function resetRun() {
     clearTraffic();
+    clearCops();
     bodies.length = 0;
     for (var q = 0; q < people.length; q++) removePerson(people[q]);
     people.length = 0; pplAcc = 0;
@@ -764,15 +1108,19 @@
     for (i = 0; i < SPN; i++) { spLife[i] = 0; spPos[i * 3 + 1] = -50; }
     makePlayer();
     dist = 0; score = 0; combo = 0; comboT = 0; closeCalls = 0; topSpeed = 0; shake = 0; tagText = "";
+    heat = 0; copT = 6; bust = 0; takedowns = 0; lastLvl = 0; pursuit = false; copsSeen = false;
   }
-  function toAttract() { resetRun(); state = "attract"; frameV = 26; hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = ""; }
+  function toAttract() {
+    resetRun(); state = "attract"; frameV = 26; hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = "";
+    if (copsOn) { var c = spawnCop(9); if (c) { c.x = -1.8; c.speed = 26; } } // a cop tails the car behind the menu
+  }
   function start() {
     if (built !== mode + trafficMode) build();
     resetRun();
     initAudio();
     state = "drive";
     P.speed = 30; frameV = 30; camX = P.x * 0.82; keys = {};
-    prefill();
+    if (copTest) { heat = 1.5; copT = 0.5; } else prefill();
     hudEl.classList.add("on");
     if (touchMode) touchEl.classList.add("on");
   }
@@ -784,11 +1132,18 @@
     steerIn = clamp(steerIn + touchSteer, -1, 1);
     var gas = keys["arrowup"] || keys["w"] || touchMode, brake = keys["arrowdown"] || keys["s"] || tBrake;
     var wantN = keys["shift"] || keys[" "] || tNitro;
-    P.boosting = !!wantN && P.nitro > 0.02 && !brake;
-    if (P.boosting) { P.nitro = Math.max(0, P.nitro - 0.22 * dt); gas = true; }
-    else P.nitro = Math.min(1, P.nitro + 0.015 * dt);
+    // Once the tank runs dry it stays locked until it refills to 15%. Without this the
+    // passive refill re-armed the boost for a single frame every ~0.25 s while the key
+    // was held, flashing the exhaust flames and kicking the camera.
+    if (P.nosLock && P.nitro >= 0.15) P.nosLock = false;
+    P.boosting = !!wantN && !brake && !P.nosLock && P.nitro > (P.boosting ? 0 : 0.05);
+    if (P.boosting) {
+      P.nitro = Math.max(0, P.nitro - 0.22 * dt); gas = true;
+      if (P.nitro <= 0) P.nosLock = true;
+    } else P.nitro = Math.min(1, P.nitro + 0.015 * dt);
+    P.boostK += ((P.boosting ? 1 : 0) - P.boostK) * Math.min(1, dt * (P.boosting ? 14 : 6));
 
-    var vmax = (P.boosting ? 128 : 100) * (1 - Math.max(0, P.damage - 50) / 50 * 0.35), a;
+    var vmax = (P.boosting ? 140 : 105) * (1 - Math.max(0, P.damage - 50) / 50 * 0.35), a;//default max speed: 128(nitro), 100(normal max speed) (meters per second)
     if (brake) a = -28;
     else if (gas) a = (P.boosting ? 30 : 15) * (1 - Math.pow(P.speed / vmax, 2));
     else a = -(1.5 + P.speed * 0.014);
@@ -821,10 +1176,10 @@
     frameV = P.speed;
     dist += P.speed * dt;
     var kmh = P.speed * 3.6, wrong = trafficMode === "two" && P.x < -0.3;
-    var mult = (kmh >= 100 ? 1 : 0.5) + (kmh >= 200 ? 1 : 0) + (kmh >= 300 ? 1 : 0) + (kmh >= 400 ? 1 : 0) + (wrong ? 2 : 0);
+    var mult = (kmh >= 100 ? 1 : 0.5) + (kmh >= 200 ? 1 : 0) + (kmh >= 300 ? 1 : 0) + (kmh >= 400 ? 1 : 0) + (wrong ? 2 : 0) + (pursuit ? 1 : 0);
     score += P.speed * dt * 0.5 * mult;
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) combo = 0; }
-    var tg = "x" + mult + (wrong ? "<small>WRONG WAY BONUS</small>" : kmh >= 300 ? "<small>REDLINE</small>" : "");
+    var tg = "x" + mult + (wrong ? "<small>WRONG WAY BONUS</small>" : pursuit ? "<small>PURSUIT BONUS</small>" : kmh >= 300 ? "<small>REDLINE</small>" : "");
     if (tg !== tagText) { tagText = tg; tagEl.innerHTML = tg; }
 
     // collisions with traffic
@@ -840,6 +1195,7 @@
         if (P.hitCd <= 0) {
           P.hitCd = 0.35; e.hitCd = 1; e.passed = true;
           P.speed *= 0.93; P.damage += 9 + dv * 0.7;
+          if (copsOn) heat += 0.1;
           sparks(P.x - sgn * P.hw, 0.6, clamp(-dz, -2, 2), 26, sgn * 3, 2, -P.speed * 0.7, 6);
           shake = Math.max(shake, 0.55); sfx.hit();
           A.popup("SCRAPE", window.innerWidth / 2, window.innerHeight * 0.44, "#ff8a5a", 16);
@@ -867,12 +1223,13 @@
       if (car.wheels[w].front) car.wheels[w].pivot.rotation.y = -P.steer * 0.3;
     }
     for (w = 0; w < car.tails.length; w++) car.tails[w].scale.y = brake ? 1.8 : 1;
-    flames.forEach(function (f) { f.visible = P.boosting; var s = rnd(0.7, 1.3); f.scale.set(s, s, 1); });
+    flames.forEach(function (f) { f.visible = P.boostK > 0.04; var s = rnd(0.7, 1.3) * P.boostK; f.scale.set(s, s, 1); });
     if (P.boosting && Math.random() < 0.5) sparks(P.x + rnd(-0.3, 0.3), 0.34, P.hl + 0.3, 1, 0, 0.5, -P.speed + 8, 1);
     if (P.damage > 55) { P.smokeT -= dt; if (P.smokeT <= 0) { P.smokeT = 0.09; smoke(P.x + rnd(-0.3, 0.3), 0.9, -1.4, 0.7 + P.damage / 100, 0.9, -P.speed * 0.85); } }
 
     spdEl.textContent = Math.round(kmh);
     nosEl.style.width = P.nitro * 100 + "%";
+    if (nosBar.classList.contains("lock") !== P.nosLock) nosBar.classList.toggle("lock", P.nosLock);
     dmgEl.style.width = P.damage + "%";
     S.setScore(Math.floor(score));
     setEngine(P.speed, gas && !brake ? 1 : 0, 1);
@@ -886,14 +1243,28 @@
       var k = P.speed / 100;
       camX += (P.x * 0.84 - camX) * Math.min(1, dt * 7);
       if (camMode === 0) {
-        camera.position.set(camX, 2.2 + k * 0.25, 6.3 + (P.boosting ? 0.9 : 0) + clamp(P.accel * 0.02, -0.4, 0.4));
+        // default: high and far back with a wide lens, so cars and cops beside and behind you stay in view
+        camera.position.set(camX * 0.7, 5.6 + k * 0.5, 13.5 + P.boostK * 1.2 + clamp(P.accel * 0.03, -0.6, 0.6));
+        look.set(P.x * 0.75, 0.3, -14);
+        fov += 6 + k * 15 + P.boostK * 6;
+      } else if (camMode === 1) {
+        // close chase cam
+        camera.position.set(camX, 2.2 + k * 0.25, 6.3 + P.boostK * 0.9 + clamp(P.accel * 0.02, -0.4, 0.4));
         look.set(P.x * 0.92, 0.95, -16);
+        fov += k * 24 + P.boostK * 7;
       } else {
         camera.position.set(P.x, 1.02, -0.35);
         look.set(P.x + P.steer * 1.5, 0.9, -30);
+        fov += k * 24 + P.boostK * 7;
       }
-      fov += k * 24 + (P.boosting ? 7 : 0);
-      sh = k * k * 0.035 + (P.boosting ? 0.03 : 0);
+      sh = k * k * 0.035 + P.boostK * 0.03;
+    } else if (state === "busted") {
+      // slow orbit around the stopped car and the cops boxing it in
+      var ab = 0.7 + crashT * 0.3;
+      camera.position.x += (P.x + Math.sin(ab) * 10 - camera.position.x) * Math.min(1, rdt * 2.5);
+      camera.position.y += (4 - camera.position.y) * Math.min(1, rdt * 2.5);
+      camera.position.z += (Math.cos(ab) * 10 - camera.position.z) * Math.min(1, rdt * 2.5);
+      look.lerp(_a.set(P.x, 0.7, 0), Math.min(1, rdt * 4));
     } else if (state === "crash") {
       var b = P.body, ang = 0.5 + crashT * 0.35, rad = 8.5 + Math.min(5, crashT * 1.6);
       var tx = b.pos.x + Math.sin(ang) * rad, tz = b.pos.z + Math.cos(ang) * rad;
@@ -921,6 +1292,8 @@
     ["sedan", "hatch", "suv", "van", "truck", "sports"].forEach(function (ty, i) {
       var e = getCar(ty); e.mesh.position.set(i % 2 ? -5.4 : 5.4, 0, -4 - ((i / 2) | 0) * 8);
     });
+    clearCops();
+    var dc = getCop(); dc.mesh.position.set(-1.8, 0, 6); copPool.length = 0; cops.push(dc); dc.body = { pos: { z: 0 } }; // parked, lights flashing
     ["walk", "cycle", "moto", "cross"].forEach(function (k, i) { var pr = spawnPerson(0, k); if (pr) { pr.x = -1.6 + i * 1.5; pr.z = -3.5; pr.vz = -26; pr.vx = 0; pr.kind = k === "cross" ? "walk" : k; } });
     t = (parseFloat(A.params.get("debug")) || 0) / 0.22;
   }
@@ -933,7 +1306,14 @@
 
     if (state === "drive" && S.playing) drive(dt);
     if (state === "crash") frameV = Math.max(-5, -P.body.vel.z);
-    else if (state === "attract") {
+    else if (state === "busted") {
+      crashT += rdt;
+      P.speed = Math.max(0, P.speed - 24 * dt);
+      frameV = P.speed;
+      P.car.chassis.rotation.x = P.speed > 0 ? -0.04 : 0;
+      for (var w2 = 0; w2 < P.car.wheels.length; w2++) P.car.wheels[w2].mesh.rotation.x -= P.speed * dt / 0.33;
+      for (w2 = 0; w2 < P.car.tails.length; w2++) P.car.tails[w2].scale.y = 1.8;
+    } else if (state === "attract") {
       frameV = 26;
       P.car.group.position.set(P.x, 0, 0);
       for (var w = 0; w < P.car.wheels.length; w++) P.car.wheels[w].mesh.rotation.x -= frameV * dt / 0.33;
@@ -941,6 +1321,7 @@
 
     world.scroll(frameV * dt);
     updateTraffic(dt);
+    updateCops(dt);
     updatePeople(dt);
     updateBodies(dt);
     updateChunks(dt);
