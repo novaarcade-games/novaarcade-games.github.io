@@ -58,6 +58,44 @@
   function copMaxSpeed(level, playerNitroVmax, margin) {
     return Math.max(15, Math.min(86 + level * 6, playerNitroVmax - margin));
   }
+  function chooseLane(currentX, targetX, candidates) {
+    var best = null, bestScore = -1e9;
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (Math.abs(c.x - currentX) > 4) continue;
+      var score = Math.min(c.distance, 300) - Math.abs(c.x - targetX) * 0.8 - Math.abs(c.x - currentX) * 1.5;
+      if (score > bestScore) { best = c; bestScore = score; }
+    }
+    return best;
+  }
+  function maneuver(role, relativeZ, relativeSpeed, side, playerX, playerHalfWidth, copHalfWidth, roadLimit, peeling, boxBlocking) {
+    var direction = side >= 0 ? 1 : -1;
+    var separation = playerHalfWidth + copHalfWidth;
+    if (Math.abs(playerX + direction * (separation + 0.8)) > roadLimit) direction = -direction;
+    if (role === "box") {
+      boxBlocking = boxBlocking ? relativeZ <= -8 : relativeZ <= -20;
+      return {
+        slotZ: -14,
+        targetX: boxBlocking ? playerX : playerX + direction * (separation + 0.7),
+        side: direction,
+        boxBlocking: boxBlocking,
+        engage: false
+      };
+    }
+    var ahead = relativeZ < -4;
+    var engage = !ahead && !peeling && relativeZ <= 6 && Math.abs(relativeSpeed) <= 24;
+    return {
+      slotZ: ahead ? 8 : 2,
+      targetX: playerX + direction * (peeling || !engage ? separation + 0.55 : separation - 0.25),
+      side: direction,
+      boxBlocking: false,
+      engage: engage
+    };
+  }
+  function copContact(lateralOverlap, longitudinalOverlap, relativeSpeed, closingSpeed) {
+    if (closingSpeed <= 1.5) return "separate";
+    return lateralOverlap < 0.5 && lateralOverlap < longitudinalOverlap && relativeSpeed < 22 ? "separate" : "impact";
+  }
 
   window.RL = window.RL || {};
   window.RL.PursuitHeat = {
@@ -70,6 +108,9 @@
     phase: phase,
     aheadChance: aheadChance,
     role: role,
-    copMaxSpeed: copMaxSpeed
+    copMaxSpeed: copMaxSpeed,
+    chooseLane: chooseLane,
+    maneuver: maneuver,
+    copContact: copContact
   };
 })();

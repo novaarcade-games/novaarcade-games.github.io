@@ -301,7 +301,7 @@
     for (i = traffic.length - 1; i >= 0; i--) {
       e = traffic[i];
       if (e.body) {
-        if (e.body.pos.z > 90 || e.body.pos.z < -900) { release(e); traffic.splice(i, 1); }
+        if (retiredBodyReady(e.body) || e.body.pos.z > 90 || e.body.pos.z < -900) { release(e); traffic.splice(i, 1); }
         continue;
       }
       if (e.hitCd > 0) e.hitCd -= dt;
@@ -384,7 +384,7 @@
       // wreck pile-ups
       for (j = 0; j < bodies.length; j++) {
         var bb = bodies[j];
-        if (!bb.light && bb.pos.y < 2.6 && Math.abs(bb.pos.x - e.x) < e.hw + bb.he.x * 0.9 && Math.abs(bb.pos.z - e.z) < e.hl + bb.he.z * 0.8) {
+        if (!bb.light && !bb.retiring && bb.pos.y < 2.6 && Math.abs(bb.pos.x - e.x) < e.hw + bb.he.x * 0.9 && Math.abs(bb.pos.z - e.z) < e.hl + bb.he.z * 0.8) {
           toBody(e); impact(e.body, bb); break;
         }
       }
@@ -449,7 +449,7 @@
     if (p.riderMesh) scene.remove(p.riderMesh);
   }
   // knock a person/bike away: hvx, hvz = ground velocity of whatever hit them
-  function fling(p, hvx, hvz) {
+  function fling(p, hvx, hvz, playerHit) {
     if (p.hit) return;
     p.hit = true;
     var dv = Math.abs(hvz - p.vz) + Math.abs(hvx - p.vx), k = Math.min(12, 3 + dv * 0.14), up = Math.min(9, 2.5 + dv * 0.07);
@@ -459,6 +459,7 @@
       var ent = { x: wp.x, z: wp.z, hw: hw, hh: hh, hl: hl, mass: mass, mesh: mesh };
       var b = makeBody(ent, new V3(hvx * 0.9 + rnd(-3, 3), up * boost, p.vz + (hvz - p.vz) * 1.08));
       b.pos.y = wp.y + hh; b.light = true;
+      if (!playerHit) markRetiring(b);
       b.I = mass * (hw * hw + hh * hh + hl * hl) / 2.4;
       b.w.set(rnd(-1, 1) * k, rnd(-1, 1) * k * 0.6, rnd(-1, 1) * k);
       p.bodies.push(b);
@@ -474,11 +475,13 @@
       launch(p.riderMesh, 0.3, 0.88, 0.25, 75, 1.3);
     }
     launch(p.mesh, p.hw, p.hh, p.hl, p.mass, 1);
-    sfx.tone(120, 0.12, "sine", 0.25, -40); sfx.noise(0.12, 0.2, 500);
+    if (playerHit || isPointOnScreen(p.x, 0.5, p.z)) {
+      sfx.tone(120, 0.12, "sine", 0.25, -40); sfx.noise(0.12, 0.2, 500);
+    }
   }
   function hitByPlayer(p) {
     var heavy = p.kind === "moto";
-    fling(p, P.vx, -P.speed);
+    fling(p, P.vx, -P.speed, true);
     P.damage += heavy ? 26 : 12;
     P.speed *= heavy ? 0.88 : 0.96;
     combo = 0; comboT = 0;
@@ -504,7 +507,10 @@
       var p = people[i];
       if (p.hit) {
         var gone = true;
-        for (j = 0; j < p.bodies.length; j++) if (p.bodies[j].pos.z < 90 && p.bodies[j].pos.z > -900) gone = false;
+        for (j = 0; j < p.bodies.length; j++) {
+          var pb = p.bodies[j];
+          if (pb.pos.z < 90 && pb.pos.z > -900 && !retiredBodyReady(pb)) gone = false;
+        }
         if (gone) { removePerson(p); people.splice(i, 1); }
         continue;
       }
@@ -566,6 +572,7 @@
   var cops = [], copPool = [], heat = PH.create(), copT = 0, bust = 0, takedowns = 0, sirenPh = 0, lastLvl = 0, pursuit = false, copsSeen = false, wrongWayT = 0;
   var COP_LANES = [-5.4, -1.8, 1.8, 5.4], MAX_COPS = [0, 1, 2, 2, 3, 4], BUST_T = 2.4;
   var copTest = A.params.has("coptest"); // dev aid: no traffic, heat 2, cops arrive at once
+  var secretDevRun = A.params.has("secretdevmoderun"), devRespawnRemaining = 0, devRespawnShown = -1, devRespawnCount = 0;
   var copUi = "", starLvl = 0, bustTxt = "", warnTxt = "", heatBarTxt = "";
   var heatFill = document.querySelector("#cop .heat-progress i"), heatBar = document.querySelector("#cop .heat-progress");
   function heatLvl() { return PH.level(heat.heat); }
@@ -603,7 +610,7 @@
     }
     if (bestX === null) return null;
     var c = getCop();
-    c.x = bestX; c.z = z; c.vx = 0; c.lat = 0; c.body = null; c.hitCd = 0; c.backT = 0; c.ph = Math.random() * 3;
+    c.x = bestX; c.z = z; c.vx = 0; c.lat = 0; c.body = null; c.hitCd = 0; c.backT = 0; c.boxBlocking = false; c.ramSide = bestX >= P.x ? 1 : -1; c.ph = Math.random() * 3;
     c.speed = z > 0 ? P.speed + 10 : Math.max(15, P.speed - 30); c.vz = -c.speed;
     var boxPresent = false;
     for (i = 0; i < cops.length; i++) if (!cops[i].body && cops[i].role === "box") boxPresent = true;
@@ -637,15 +644,18 @@
     var i, o;
     scanD = 1e9; scanV = 0;
     for (i = 0; i < traffic.length; i++) { o = traffic[i]; if (!o.body) threat(c, x, hz, o.x, o.z, o.hw, o.hl, -o.vz); }
-    for (i = 0; i < bodies.length; i++) { o = bodies[i]; if (!o.light) threat(c, x, hz, o.pos.x, o.pos.z, o.he.x + 0.4, o.he.z, -o.vel.z); }
+    for (i = 0; i < bodies.length; i++) { o = bodies[i]; if (!o.light && !o.retiring) threat(c, x, hz, o.pos.x, o.pos.z, o.he.x + 0.4, o.he.z, -o.vel.z); }
     for (i = 0; i < people.length; i++) { o = people[i]; if (!o.hit) threat(c, x, hz, o.x, o.z, o.hw, o.hl, -o.vz); }
-    for (i = 0; i < cops.length; i++) { o = cops[i]; if (o !== c && !o.body) threat(c, x, hz, o.x, o.z, o.hw, o.hl, o.speed); }
+    for (i = 0; i < cops.length; i++) {
+      o = cops[i];
+      if (o !== c && !o.body && (Math.abs(c.z) > 28 || Math.abs(o.z) > 28)) threat(c, x, hz, o.x, o.z, o.hw, o.hl, o.speed);
+    }
     if (withP) threat(c, x, hz, P.x, 0, P.hw, P.hl, P.speed);
     return scanD;
   }
 
   function takedown(c) {
-    if (state !== "drive" || c.z > 160 || c.z < -400) return;
+    if (state !== "drive" || c.z > 160 || c.z < -400 || !isPointOnScreen(c.x, 0.5, c.z)) return;
     takedowns++;
     var pts = 1000 * heatLvl();
     score += pts; PH.award(heat, 0.25);
@@ -665,6 +675,7 @@
     sfx.tone(520, 0.18, "square", 0.18, 0); sfx.tone(390, 0.45, "square", 0.18, -60, 0.2);
     A.popup("BUSTED", window.innerWidth / 2, window.innerHeight * 0.4, "#5aa8ff", 56);
     S.setScore(Math.floor(score));
+    if (beginDevRespawn()) return;
     setTimeout(function () { sfx.over(); S.gameOver('<div class="rl-busted">BUSTED</div>' + statsHtml()); }, 2300);
   }
 
@@ -710,7 +721,7 @@
       for (j = 0; j < c.car.red.length; j++) c.car.red[j].visible = rOn;
       for (j = 0; j < c.car.blue.length; j++) c.car.blue[j].visible = bOn;
       if (c.body) {
-        if (c.body.pos.z > 120 || c.body.pos.z < -900) { releaseCop(c); cops.splice(i, 1); }
+        if (retiredBodyReady(c.body) || c.body.pos.z > 120 || c.body.pos.z < -900) { releaseCop(c); cops.splice(i, 1); }
         continue;
       }
       if (c.hitCd > 0) c.hitCd -= dt;
@@ -719,18 +730,9 @@
       // 1. where this cop wants to be: slotZ (relative to the player) and lateral target tx
       var slotZ = 0, tx = c.x, withP = true, lim = RL.ROAD_LIMIT - c.hw;
       if (driving) {
-        var close = c.z < 32 && c.z > -8, sd = c.x >= P.x ? 1 : -1;
-        if (Math.abs(P.x + sd * 2.6) > lim) sd = -sd;
-        if (c.role === "box" && close) {
-          slotZ = -12;
-          tx = c.z < -P.hl - c.hl - 1 ? P.x : P.x + sd * 3.2; // pass alongside, then cut in front
-        } else if (close) {
-          slotZ = 0.4; withP = false;
-          var off = P.hw + c.hw + 0.5;
-          if (c.backT > 0) off = 3.6;                                              // peel off after a hit
-          else if (Math.abs(c.z) < 2.8 && c.hitCd <= 0) off = P.hw + c.hw - 0.35;  // swing in for the ram
-          tx = P.x + sd * off;
-        } else tx = P.x + sd * 2.8;
+        var tactic = PH.maneuver(c.role, c.z, c.speed - P.speed, c.ramSide, P.x, P.hw, c.hw, lim, c.backT > 0, c.boxBlocking);
+        slotZ = tactic.slotZ; tx = tactic.targetX; c.boxBlocking = tactic.boxBlocking; c.ramSide = tactic.side;
+        if (c.role === "ram") withP = false;
       } else if (state === "busted") {
         var sl = BUSTED_SLOTS[i % 4];
         slotZ = sl[1]; tx = P.x + sl[0]; withP = false;
@@ -745,19 +747,22 @@
       // (they may back up slowly when the player has nearly stopped, so a cop that overshot can still close in)
       var want = clamp(frameV + rel, frameV < 12 ? -7 : 0, copVmax());
 
-      // 3. steer around whatever is ahead: pick the clearest nearby lane
+      // 3. steer around whatever is ahead and brake for the selected lane, not the blocked one
       if (driving || state === "crash") {
-        var dHere = scan(c, c.x, 1, withP), vHere = scanV;
+        var dHere = scan(c, c.x, 1, withP);
         if (dHere < 1e9) {
-          var bestX = c.x, bestS = -1e9;
+          var paths = [];
           for (j = 0; j <= COP_LANES.length; j++) {
             var lx = j < COP_LANES.length ? COP_LANES[j] : tx;
             if (Math.abs(lx - c.x) > 4) continue;
-            var sc = Math.min(scan(c, lx, 2.2, withP), 300) - Math.abs(lx - tx) * 0.8 - Math.abs(lx - c.x) * 1.5;
-            if (sc > bestS) { bestS = sc; bestX = lx; }
+            var laneD = scan(c, lx, 2.2, withP);
+            paths.push({ x: lx, distance: laneD, speed: scanV });
           }
-          tx = bestX;
-          want = Math.min(want, Math.max(0, vHere + (dHere - 7) * 0.8)); // still in its lane: brake for it
+          var path = PH.chooseLane(c.x, tx, paths);
+          if (path) {
+            tx = path.x;
+            if (path.distance < 1e9) want = Math.min(want, Math.max(0, path.speed + (path.distance - 7) * 0.8));
+          }
         }
       }
 
@@ -816,7 +821,7 @@
       }
       for (j = 0; j < bodies.length && !wrecked; j++) {
         o = bodies[j];
-        if (o.light || o === c.body) continue;
+        if (o.light || o.retiring || o === c.body) continue;
         if (o.pos.y < 2.4 && Math.abs(o.pos.x - c.x) < c.hw + o.he.x * 0.9 && Math.abs(o.pos.z - c.z) < c.hl + o.he.z * 0.8) { wreckCop(c, o); wrecked = true; }
       }
       if (wrecked) continue;
@@ -829,9 +834,16 @@
         if (o === c || o.body) continue;
         var cx3 = c.x - o.x, ox3 = c.hw + o.hw - Math.abs(cx3), oz3 = c.hl + o.hl - Math.abs(c.z - o.z);
         if (ox3 <= 0 || oz3 <= 0) continue;
+        var separation = Math.hypot(cx3, c.z - o.z) || 1;
+        var relativeSpeed = Math.hypot(c.vx - o.vx, c.speed - o.speed);
+        var closingSpeed = separation > 1e-4 ? -((c.vx - o.vx) * cx3 + (c.vz - o.vz) * (c.z - o.z)) / separation : relativeSpeed;
+        if (PH.copContact(ox3, oz3, relativeSpeed, closingSpeed) === "impact") {
+          toBody(c); toBody(o); impact(c.body, o.body); wrecked = true; break;
+        }
         if (ox3 < oz3) c.x += (cx3 >= 0 ? 1 : -1) * ox3 * 0.5;
         else if (c.z > o.z) { c.z += oz3 * 0.5; c.speed = Math.min(c.speed, o.speed); }
       }
+      if (wrecked) continue;
 
       // 7. escape, busted check, siren source, rear-view warning
       if (driving && c.z > 230) {
@@ -888,16 +900,30 @@
 
   /* ------------------------------------------------------- crash physics */
   var _r = new V3(), _vp = new V3(), _a = new V3(), _b = new V3(), _dq = new THREE.Quaternion(), UP = new V3(0, 1, 0);
+  var _screenPoint = new V3(), npcCollision = RL.NpcCollision;
   var CORNERS = [];
   for (var cx = -1; cx <= 1; cx += 2) for (var cy = -1; cy <= 1; cy += 2) for (var cz = -1; cz <= 1; cz += 2) CORNERS.push(new V3(cx, cy, cz));
 
   function makeBody(ent, vel) {
     var b = {
       ent: ent, pos: new V3(ent.x, ent.hh, ent.z), vel: vel, q: ent.mesh.quaternion.clone(), w: new V3(),
-      m: ent.mass, I: ent.mass * (ent.hw * ent.hw + ent.hl * ent.hl) / 2.4, he: new V3(ent.hw, ent.hh, ent.hl), smoke: 0, rest: 0
+      m: ent.mass, I: ent.mass * (ent.hw * ent.hw + ent.hl * ent.hl) / 2.4, he: new V3(ent.hw, ent.hh, ent.hl), smoke: 0, rest: 0,
+      retiring: false, retireAge: 0, offscreenTime: 0
     };
     bodies.push(b);
     return b;
+  }
+  function markRetiring(b) {
+    b.retiring = true; b.retireAge = 0; b.offscreenTime = 0;
+  }
+  function isPointOnScreen(x, y, z) {
+    camera.updateMatrixWorld();
+    _screenPoint.set(x, y, z).project(camera);
+    return _screenPoint.z >= -1 && _screenPoint.z <= 1 &&
+      Math.abs(_screenPoint.x) <= 1.15 && Math.abs(_screenPoint.y) <= 1.15;
+  }
+  function retiredBodyReady(b) {
+    return b.retiring && npcCollision.shouldCull(b.retireAge, b.offscreenTime, isPointOnScreen(b.pos.x, b.pos.y, b.pos.z), b.ent === P);
   }
   function toBody(e) {
     if (!e.body) {
@@ -911,11 +937,18 @@
     var n = _a.set(a.pos.x - b.pos.x, 0, a.pos.z - b.pos.z);
     if (n.lengthSq() < 1e-4) n.set(0, 0, 1);
     n.normalize();
+    var playerInvolved = a.ent === P || b.ent === P;
+    if (playerInvolved) {
+      a.retiring = b.retiring = false;
+      a.retireAge = b.retireAge = a.offscreenTime = b.offscreenTime = 0;
+    } else {
+      markRetiring(a); markRetiring(b);
+    }
+    var c = new V3((a.pos.x + b.pos.x) / 2, 0.55, (a.pos.z + b.pos.z) / 2);
     var vr = _b.copy(a.vel).sub(b.vel), vn = vr.dot(n);
     if (vn >= 0) return 0;
     var j = -(1.25) * vn / (1 / a.m + 1 / b.m), sa = j / a.m, sb = j / b.m;
     var d = new V3(vr.x, 0, vr.z).normalize(), flipAxis = new V3().crossVectors(UP, d);
-    var c = new V3((a.pos.x + b.pos.x) / 2, 0.55, (a.pos.z + b.pos.z) / 2);
     a.vel.addScaledVector(n, sa); b.vel.addScaledVector(n, -sb);
     a.vel.y += Math.min(7, sa * 0.17); b.vel.y += Math.min(7, sb * 0.17);
     var J = new V3().copy(n).multiplyScalar(j);
@@ -927,12 +960,15 @@
     // fx
     var hard = Math.min(1, Math.max(sa, sb) / 30);
     var mv = (a.vel.z + b.vel.z) / 2;
+    var feedback = npcCollision.feedback(playerInvolved, isPointOnScreen(c.x, c.y, c.z), Math.hypot(c.x - P.x, c.z), hard);
     sparks(c.x, c.y, c.z, 30 + hard * 90, 0, 3, mv, 6 + hard * 10);
     debris(c, 5 + ((hard * 12) | 0), mv, a.ent === P ? T.playerColor : 0x888888);
     smoke(c.x, 1, c.z, 2.5, 1.4, mv * 0.3);
-    shake = Math.max(shake, 0.5 + hard);
-    sfx.noise(0.5 + hard * 0.4, 0.35 + hard * 0.25, 500 + hard * 900);
-    sfx.tone(70, 0.4, "sine", 0.35, -30);
+    shake = Math.max(shake, feedback.shake);
+    if (feedback.sound) {
+      sfx.noise(0.5 + hard * 0.4, 0.35 + hard * 0.25, 500 + hard * 900);
+      sfx.tone(70, 0.4, "sine", 0.35, -30);
+    }
     return sa;
   }
   function stepBody(b, dt) {
@@ -989,6 +1025,7 @@
       for (i = 0; i < bodies.length; i++) stepBody(bodies[i], h);
       for (i = 0; i < bodies.length; i++) for (j = i + 1; j < bodies.length; j++) {
         var a = bodies[i], b = bodies[j];
+        if (a.retiring || b.retiring) continue;
         var rr = Math.min(a.he.x, a.he.z * 0.6) + Math.min(b.he.x, b.he.z * 0.6) + 0.5;
         var dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y, dz = a.pos.z - b.pos.z, d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < rr * rr && d2 > 1e-4) {
@@ -1006,6 +1043,11 @@
     // wreck smoke
     for (i = 0; i < bodies.length; i++) {
       var w = bodies[i];
+      if (w.retiring) {
+        w.retireAge += dt;
+        if (w.retireAge >= 0.8 && !isPointOnScreen(w.pos.x, w.pos.y, w.pos.z)) w.offscreenTime += dt;
+        else w.offscreenTime = 0;
+      }
       if (w.light) continue;
       w.smoke -= dt;
       if (w.smoke <= 0) { w.smoke = 0.12; smoke(w.pos.x + rnd(-0.5, 0.5), w.pos.y + 0.4, w.pos.z + rnd(-1, 1), w.ent === P ? 2.4 : 1.6, 1.8, w.vel.z * 0.25); }
@@ -1059,6 +1101,59 @@
     }
   }
 
+  function respawnHazards(originZ) {
+    var hazards = [], i, e, c, p, b;
+    for (i = 0; i < traffic.length; i++) {
+      e = traffic[i];
+      if (!e.body) hazards.push({ x: e.x, z: e.z - originZ, vx: e.lat || 0, vz: e.vz, hw: e.hw, hl: e.hl });
+    }
+    for (i = 0; i < cops.length; i++) {
+      c = cops[i];
+      if (!c.body) hazards.push({ x: c.x, z: c.z - originZ, vx: c.vx, vz: c.vz, hw: c.hw, hl: c.hl });
+    }
+    for (i = 0; i < people.length; i++) {
+      p = people[i];
+      if (!p.hit) hazards.push({ x: p.x, z: p.z - originZ, vx: p.vx, vz: p.vz, hw: p.hw, hl: p.hl });
+    }
+    for (i = 0; i < bodies.length; i++) {
+      b = bodies[i];
+      if (!b.light && !b.retiring && b.ent !== P) hazards.push({ x: b.pos.x, z: b.pos.z - originZ, vx: b.vel.x, vz: b.vel.z, hw: b.he.x, hl: b.he.z });
+    }
+    return hazards;
+  }
+  function beginDevRespawn() {
+    if (!secretDevRun) return false;
+    devRespawnRemaining = 5;
+    devRespawnShown = 5;
+    tagEl.innerHTML = "AUTO RESUME " + (devRespawnCount + 1) + "<small>IN 5</small>";
+    return true;
+  }
+  function resumeDevRun() {
+    var old = P, oldBody = old.body, oldSpeed = old.speed, oldDamage = old.damage, oldNitro = old.nitro, oldNosLock = old.nosLock;
+    var originZ = oldBody ? oldBody.pos.z : 0, originX = oldBody ? oldBody.pos.x : old.x;
+    var hazards = respawnHazards(originZ);
+    if (oldBody) {
+      var bodyIndex = bodies.indexOf(oldBody);
+      if (bodyIndex >= 0) bodies.splice(bodyIndex, 1);
+    }
+    makePlayer();
+    P.damage = Math.min(oldDamage, 70);
+    P.nitro = oldNitro;
+    P.nosLock = oldNosLock;
+    P.speed = Math.min(Math.max(45, oldSpeed * 0.65), PLAYER_SPEED.CRUISE * damageSpeedScale() * 0.9);
+    P.x = RL.DevRespawn.chooseLane(lanes, hazards, originX, P.speed, P.hw, P.hl, 1.5);
+    P.hitCd = 1;
+    P.car.group.position.set(P.x, 0, 0);
+    P.car.chassis.rotation.set(0, 0, 0);
+    state = "drive"; crashT = 0; frameV = P.speed; camX = P.x * 0.82; shake = 0.2;
+    keys = {}; pointers = {}; touchSteer = 0; tBrake = false; tNitro = false;
+    devRespawnRemaining = 0; devRespawnShown = -1; devRespawnCount++;
+    tagEl.innerHTML = ""; tagText = "";
+    hudEl.classList.add("on");
+    if (touchMode) touchEl.classList.add("on");
+    S.setScore(Math.floor(score));
+    setEngine(P.speed, 0, 1);
+  }
   function crash(e) {
     if (state !== "drive") return;
     state = "crash"; crashT = 0;
@@ -1077,6 +1172,7 @@
     setEngine(0, 0, 0);
     hudEl.classList.remove("on"); touchEl.classList.remove("on"); tagEl.innerHTML = ""; tagText = "";
     S.setScore(Math.floor(score));
+    if (beginDevRespawn()) return;
     setTimeout(function () { sfx.over(); S.gameOver(statsHtml()); }, 2300);
   }
   function statsHtml() {
@@ -1170,6 +1266,7 @@
     for (i = 0; i < SPN; i++) { spLife[i] = 0; spPos[i * 3 + 1] = -50; }
     makePlayer();
     dist = 0; score = 0; combo = 0; comboT = 0; closeCalls = 0; topSpeed = 0; shake = 0; tagText = "";
+    devRespawnRemaining = 0; devRespawnShown = -1; devRespawnCount = 0;
     heat = PH.create(); copT = 6; bust = 0; takedowns = 0; lastLvl = 0; pursuit = false; copsSeen = false; wrongWayT = 0;
   }
   function toAttract() {
@@ -1365,6 +1462,15 @@
     if (state === "crash") { crashT += rdt; ts = crashT < 1.1 ? 0.2 : Math.min(1, 0.2 + (crashT - 1.1) * 1.3); }
     var dt = rdt * ts;
     t += dt;
+    if (devRespawnRemaining > 0) {
+      devRespawnRemaining = Math.max(0, devRespawnRemaining - rdt);
+      var secondsLeft = Math.ceil(devRespawnRemaining);
+      if (secondsLeft !== devRespawnShown) {
+        devRespawnShown = secondsLeft;
+        tagEl.innerHTML = "AUTO RESUME " + (devRespawnCount + 1) + "<small>IN " + secondsLeft + "</small>";
+      }
+      if (devRespawnRemaining <= 0) resumeDevRun();
+    }
 
     if (state === "drive" && S.playing) drive(dt);
     if (state === "crash") frameV = Math.max(-5, -P.body.vel.z);

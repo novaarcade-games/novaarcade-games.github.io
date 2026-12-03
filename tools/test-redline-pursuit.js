@@ -27,6 +27,36 @@ assert.strictEqual(pursuit.copMaxSpeed(1, 125, 10), 92);
 assert.strictEqual(pursuit.copMaxSpeed(5, 125, 10), 115, 'highest-heat cops keep a 10 m/s margin below nitro speed');
 assert.strictEqual(pursuit.copMaxSpeed(5, 81.25, 10), 71.25, "cop speed respects the player's damage-reduced nitro cap");
 
+const pathChoice = pursuit.chooseLane(0, 3, [
+  { x: 0, distance: 12, speed: 35 },
+  { x: 3, distance: 180, speed: 80 }
+]);
+assert.strictEqual(pathChoice.x, 3, 'a clear adjacent lane is preferred to braking behind blocked traffic');
+assert.strictEqual(pathChoice.speed, 80, 'the selected clear lane carries its own traffic speed');
+
+const ramApproach = pursuit.maneuver('ram', 12, 35, 1, 0, 1, 1, 8.5, false, false);
+assert.strictEqual(ramApproach.slotZ, 2, 'ram units close toward a position just behind the player');
+assert.strictEqual(ramApproach.engage, false, 'a ram waits outside contact range while closing speed is high');
+const ramEngage = pursuit.maneuver('ram', 2, 8, 1, 0, 1, 1, 8.5, false, false);
+assert.strictEqual(ramEngage.engage, true, 'a ram commits from the rear quarter only at a controlled speed difference');
+assert(ramEngage.targetX < ramApproach.targetX, 'the committed ram moves closer laterally than its staging position');
+const ramPeel = pursuit.maneuver('ram', 2, 8, 1, 0, 1, 1, 8.5, true, false);
+assert.strictEqual(ramPeel.engage, false, 'a ram peels away during its contact cooldown');
+const boxStart = pursuit.maneuver('box', 0, 0, 1, 0, 1, 1, 8.5, false, false);
+assert.strictEqual(boxStart.boxBlocking, false, 'a box unit stages alongside before moving ahead');
+const boxSet = pursuit.maneuver('box', -21, 0, 1, 0, 1, 1, 8.5, false, boxStart.boxBlocking);
+assert.strictEqual(boxSet.boxBlocking, true, 'a box unit moves into the lane only after it is clearly ahead');
+assert.strictEqual(boxSet.targetX, 0);
+const boxHold = pursuit.maneuver('box', -10, 0, 1, 0, 1, 1, 8.5, false, boxSet.boxBlocking);
+assert.strictEqual(boxHold.boxBlocking, true, 'the box maneuver uses hysteresis instead of flickering at its threshold');
+const edgeRam = pursuit.maneuver('ram', 2, 8, 1, 7, 1, 1, 8.5, false, false);
+assert(edgeRam.targetX < 7, 'a ram chooses the road-interior side when the outside flank is unavailable');
+assert.strictEqual(edgeRam.side, -1, 'a cop keeps the selected flank when the road edge blocks its first choice');
+assert.strictEqual(pursuit.copContact(0.3, 1.2, 10, 4), 'separate', 'low-speed, narrow cop contact is resolved as a scrape');
+assert.strictEqual(pursuit.copContact(0.8, 0.4, 10, 4), 'impact', 'head-on or broad cop contact becomes a physical crash');
+assert.strictEqual(pursuit.copContact(0.3, 1.2, 25, 4), 'impact', 'high-speed cop contact becomes a physical crash');
+assert.strictEqual(pursuit.copContact(0.8, 0.4, 30, 0), 'separate', 'overlap while separating does not create a wreck');
+
 const normal = pursuit.create();
 pursuit.update(normal, 32, 30, false);
 assert(Math.abs(normal.heat - 1) < 1e-10, 'baseline progression remains one heat unit per 32 seconds');

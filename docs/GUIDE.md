@@ -652,6 +652,8 @@ A wreck is a rigid body: `{ pos, vel, q (orientation), w (spin), m, I, he (half 
 
 `updateBodies` runs 3 sub-steps per frame and pushes overlapping wrecks apart. Traffic that runs into a wreck becomes a body too (`toBody`), which is how pile-ups happen.
 
+NPC-only crashes still show their impact, but the wrecks stop causing more crashes. They are cleared after they have left the camera view for a short time. Crashes near the player can still shake the camera and make sound; distant off-screen crashes cannot. A crash involving the player's car keeps its full response, and ordinary traffic is never removed just for being off-screen.
+
 Debris and loose wheels are simpler moving points in `chunks`. `looseWheel` uses `scene.attach` to pull a wheel off the car without moving it on screen.
 
 If you tune any of this, change one number at a time and watch several crashes. Signs you've gone too far: cars launching into the sky (lift cap or restitution too high), wrecks that never settle (not enough damping), cars sinking into the road (not enough sub-steps for the speed).
@@ -741,10 +743,10 @@ On screen you'll see stars for the heat level, a BUSTED meter that fills when yo
 
 **How the police drive (`updateCops`).** Police cars are entries in the `cops` array and follow the `frameV` rule. Every frame, each one:
 
-1. **Picks a spot to aim for** relative to you. The `ram` role pulls alongside, swings in to sideswipe you, then backs off for a moment (`backT`). The `box` role passes you and sits 12 m ahead to block you in. When a cop is still far away, it heads for the lane next to yours.
+1. **Picks a spot to aim for** relative to you. A `ram` cop stages behind your rear quarter and moves in for a controlled side hit only when it is close and its speed is similar to yours; then it backs off briefly (`backT`). A `box` cop moves ahead before merging into your lane, then holds a spot 14 m in front. When a cop is far away, it heads for the lane next to yours.
 2. **Turns the distance to that spot into a speed.** It's a simple proportional controller with limits: `want = frameV + clamp(err * 1.1, -45, 38)`. When it's closing in on you from behind, the closing speed is capped at `2.5 + err * 0.55`, so a cop arrives with a bump rather than a fatal crash. If you've almost stopped, police can reverse at up to 7 m/s, so one that overshot can still get to you.
-3. **Steers around things.** `scan` finds the nearest thing ahead in a lane (traffic, wrecks, people, other police, you). Something only counts once it's within `10 + closing speed × 1.4` metres. If the current lane is blocked, the cop moves into the clearest neighbouring lane and brakes for the obstacle until it's out of the way.
-4. **Handles contact.** Hitting you works like traffic: a scrape, a bump or a crash. If a cop hits traffic or a wreck, it becomes an ordinary rigid body (`toBody` and `impact`), and if that happens near you it counts as a takedown.
+3. **Steers around things.** `scan` finds the nearest thing ahead in a lane (traffic, wrecks, people, other police, you). Something only counts once it's within `10 + closing speed × 1.4` metres. If the current lane is blocked, the cop moves into the clearest neighbouring lane and brakes for what is in that lane, rather than the lane it left. Close to you, police stop yielding to one another, so a sharp move can bring their paths together.
+4. **Handles contact.** Hitting you works like traffic: a scrape, a bump or a crash. Cops scrape apart at low speed, but a hard collision turns both into wrecks. If a cop hits traffic or a wreck, it becomes an ordinary rigid body (`toBody` and `impact`), and if that happens near you it counts as a takedown.
 
 **Fairness rules.** These are written at the top of the police section in `game.js` too:
 - Police only appear out of sight (75 m behind, or at the fog line ahead) and in a lane that's clear of traffic.
@@ -804,6 +806,7 @@ NODE_PATH=$(npm root -g) node tools/check.js void-swarm    # just the games you 
 SHOTS=/path/to/dir NODE_PATH=$(npm root -g) node tools/check.js   # also save screenshots
 node tools/test-redline-traffic.js                         # Redline kinematic fairness tests
 node tools/test-redline-pursuit.js                         # Redline pursuit heat and phase tests
+node tools/test-redline-collision.js                       # Redline NPC collision feedback and cleanup
 ```
 
 It serves the repo itself, opens each page in headless Chromium, starts the game, presses arrows and Space, clicks around, restarts once, and reports any JavaScript error, console error or missing file. It exits with code 1 if anything fails, and it also checks that every game in the catalogue has a thumbnail.
