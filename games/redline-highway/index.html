@@ -13,7 +13,7 @@
   #hud.on { opacity: 1; }
   #spd b { display: block; font: italic 900 clamp(44px, 9vw, 68px)/0.9 var(--num); color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.6); }
   #spd span { font: 800 12px/1 var(--display); letter-spacing: .3em; color: rgba(255,255,255,.75); text-shadow: 0 1px 6px rgba(0,0,0,.7); }
-  .bars { display: flex; gap: 10px; margin-top: 8px; justify-content: center; }
+  .bars { display: flex; align-items: center; gap: 10px; margin-top: 8px; justify-content: center; }
   .bar { width: min(150px, 34vw); }
   .bar div { height: 8px; border-radius: 99px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; border-radius: 99px; }
@@ -36,13 +36,13 @@
   .seg button:hover { color: #fff; }
   .seg button.on { background: #fff; color: #07020f; box-shadow: 0 0 18px rgba(255,255,255,.25); }
   .bar.nos.lock i { background: linear-gradient(90deg, #3a4a5a, #5a6a7a); box-shadow: none; }
-  #cop { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 10; pointer-events: none; text-align: center; opacity: 0; transition: opacity .3s; }
-  #cop.on { opacity: 1; }
-  #cop .stars i { font: normal 22px/1 var(--font); color: rgba(255,255,255,.22); text-shadow: 0 1px 4px rgba(0,0,0,.6); margin: 0 1px; }
+  #cop { flex: 0 0 0; width: 0; max-height: 0; overflow: hidden; pointer-events: none; text-align: center; opacity: 0; transition: flex-basis .3s, width .3s, max-height .3s, opacity .3s; }
+  #cop.on { flex-basis: 164px; width: 164px; max-height: 80px; opacity: 1; }
+  #cop .stars i { font: normal 26px/1 var(--font); color: rgba(255,255,255,.22); text-shadow: 0 1px 4px rgba(0,0,0,.6); margin: 0 1px; }
   #cop .stars i.lit { color: #5aa8ff; text-shadow: 0 0 10px #2a6bff, 0 1px 3px rgba(0,0,0,.7); }
-  #cop .heat-progress { width: min(140px, 42vw); height: 4px; margin: 4px auto 0; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,.2); }
+  #cop .heat-progress { width: 160px; height: 6px; margin: 4px auto 0; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,.2); }
   #cop .heat-progress i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #5aa8ff, #ff4d68); box-shadow: 0 0 8px rgba(90,168,255,.8); transition: width .18s linear; }
-  #cop .bust { width: min(180px, 46vw); margin: 6px auto 0; opacity: 0; transition: opacity .2s; }
+  #cop .bust { width: 200px; margin: 6px auto 0; opacity: 0; transition: opacity .2s; }
   #cop .bust.on { opacity: 1; }
   #cop .bust div { height: 7px; border-radius: 99px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); overflow: hidden; }
   #cop .bust i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a6bff, #ff2a3a); }
@@ -50,6 +50,13 @@
   #copwarn { position: fixed; bottom: 0; left: 50%; width: 44vw; height: 130px; transform: translateX(-50%); z-index: 9; pointer-events: none; opacity: 0;
     mix-blend-mode: screen; background: radial-gradient(ellipse 50% 100% at 50% 100%, rgba(255,40,60,.85), rgba(255,40,60,0) 100%); }
   #copwarn.b { background: radial-gradient(ellipse 50% 100% at 50% 100%, rgba(50,110,255,.9), rgba(50,110,255,0) 100%); }
+  @media (max-width: 640px) {
+    .bars { gap: 6px; }
+    .bar { width: min(150px, 29vw); }
+    #cop.on { flex-basis: 33vw; width: 33vw; }
+    #cop .stars i { font-size: clamp(16px, 5vw, 24px); }
+    #cop .heat-progress, #cop .bust { width: 100%; }
+  }
   .rl-busted { margin-top: 10px; font: italic 900 30px/1 var(--num); letter-spacing: .08em; color: #5aa8ff; text-shadow: 0 0 18px rgba(42,107,255,.6); }
   .rl-stats { display: flex; justify-content: center; gap: 18px; margin-top: 12px; }
   .rl-stats div { font: 800 18px/1.1 var(--num); color: #fff; }
@@ -61,11 +68,11 @@
   <div id="spd"><b>0</b><span>KM/H</span></div>
   <div class="bars">
     <div class="bar nos"><div><i></i></div><span>NITRO</span></div>
+    <div id="cop"><div class="stars"></div><div class="heat-progress" role="progressbar" aria-label="Progress to next heat level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="bust"><div><i></i></div><span>BUSTED</span></div></div>
     <div class="bar dmg"><div><i></i></div><span>DAMAGE</span></div>
   </div>
 </div>
 <div id="tag"></div>
-<div id="cop"><div class="stars"></div><div class="heat-progress" role="progressbar" aria-label="Progress to next heat level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="bust"><div><i></i></div><span>BUSTED</span></div></div>
 <div id="copwarn"></div>
 <div id="touch"><button id="tb" type="button">BRAKE</button><button id="tn" type="button">NITRO</button></div>
 <script src="../../vendor/three.min.js"></script>

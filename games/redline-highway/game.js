@@ -9,8 +9,8 @@
   function damageSpeedScale() { return 1 - Math.max(0, P.damage - 50) / 50 * 0.35; }
   function playerNitroVmax() { return PLAYER_SPEED.NITRO * damageSpeedScale(); }
 
-  var mode = store.get("redline:mode", "real"), trafficMode = store.get("redline:traffic", "one"), peopleOn = store.get("redline:people", true);
-  var copsOn = store.get("redline:cops", false);
+  var mode = store.get("redline:mode", "real"), trafficMode = store.get("redline:traffic", "two"), peopleOn = store.get("redline:people", true);
+  var copsOn = store.get("redline:cops", true);
 
   var S = A.shell({
     id: "redline-highway",
@@ -26,7 +26,7 @@
     opt.className = "rl-opts";
     opt.innerHTML =
       '<div class="rl-row"><span>STYLE</span><div class="seg" data-k="mode"><button type="button" data-v="real">Realistic</button><button type="button" data-v="neon">Neon</button></div></div>' +
-      '<div class="rl-row"><span>TRAFFIC</span><div class="seg" data-k="traffic"><button type="button" data-v="one">One-way</button><button type="button" data-v="two">Two-way</button></div></div>' +
+      '<div class="rl-row"><span>TRAFFIC</span><div class="seg" data-k="traffic"><button type="button" data-v="two">Two-way</button><button type="button" data-v="one">One-way</button></div></div>' +
       '<div class="rl-row"><span>PEOPLE</span><div class="seg" data-k="people"><button type="button" data-v="on">Walkers &amp; bikers</button><button type="button" data-v="off">Off</button></div></div>' +
       '<div class="rl-row"><span>POLICE</span><div class="seg" data-k="cops"><button type="button" data-v="on">Pursuit</button><button type="button" data-v="off">Off</button></div></div>';
     panel.insertBefore(opt, panel.querySelector(".ub-play"));
