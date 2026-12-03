@@ -2,19 +2,23 @@
 
 A fast, good-looking browser game site. Every game is made for it, runs fully in the browser, and needs no build step, no install and no account.
 
+![Arcade screenshot](assets/arcade.png)
+
 ## Games
 
 | Game | Type | Controls |
 |---|---|---|
-| **Redline Highway** | 3D highway traffic racer (three.js): realistic or neon look, one-way or two-way traffic, optional pedestrians and bikers, optional police pursuit, nitro, crash physics | ← → ↑ ↓, Shift nitro, C switch camera (wide, close, bonnet) |
-| **Neon Drift** | 3D synthwave highway dodger (three.js) | ← → / tap the left or right side |
-| **Skyline Stack** | 3D timing tower builder (three.js) | Tap / Space |
-| **Void Swarm** | Wave survival shooter with level-up upgrades | WASD / drag |
-| **Block Blitz** | 8×8 drag-and-drop block puzzle with combos | Drag & drop |
-| **Orbit Hop** | Slingshot from planet to planet | Tap / Space |
-| **Gravity Flip** | One-button gravity runner | Tap / Space |
-| **Pulse Breaker** | Brick breaker with power-ups and endless levels | Mouse / ← → |
-| **Glow Serpent** | Neon snake with golden bonus orbs | Arrows / swipe |
+| **Redline Highway** ![redline-highway](assets/thumbs/redline-highway.jpg)| 3D highway traffic racer (three.js): realistic or neon look, one-way or two-way traffic, optional pedestrians and bikers, optional police pursuit, nitro, crash physics | WASD, Shift/Space nitro, C switch camera (wide, close, bonnet) |
+| **Orbit Hop** ![orbit-hop](assets/thumbs/orbit-hop.jpg)| Slingshot from planet to planet | Tap / Space |
+| **Void Swarm** ![void-swarm](assets/thumbs/void-swarm.jpg)| Wave survival shooter with level-up upgrades | WASD / drag |
+| **Neon Drift** ![neon-drift](assets/thumbs/neon-drift.jpg)| 3D synthwave highway dodger (three.js) | ← → / tap the left or right side |
+| **Skyline Stack** ![skyline-stack](assets/thumbs/skyline-stack.jpg)| 3D timing tower builder (three.js) | Tap / Space |
+| **Block Blitz** ![block-blitz](assets/thumbs/block-blitz.jpg)| 8×8 drag-and-drop block puzzle with combos | Drag & drop |
+| **Gravity Flip** ![gravity-flip](assets/thumbs/gravity-flip.jpg)| One-button gravity runner | Tap / Space |
+| **Pulse Breaker** ![pulse-breaker](assets/thumbs/pulse-breaker.jpg)| Brick breaker with power-ups and endless levels | Mouse / ← → |
+| **Glow Serpent** ![glow-serpent](assets/thumbs/glow-serpent.jpg)| Neon snake with golden bonus orbs | Arrows / swipe |
+
+
 
 All games have best scores (saved in the browser), sound effects, pause (`P`), mute (`M`), fullscreen (`F`) and touch controls.
 
