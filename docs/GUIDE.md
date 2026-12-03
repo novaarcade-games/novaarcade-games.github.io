@@ -614,7 +614,7 @@ Wheels are cylinders with three material slots: tyre on the side and an alloy te
 
 - Lanes are `{ x, dir, speed }`. A `dir` of +1 travels with you, -1 comes toward you. One-way traffic has four lanes going your way at 37, 33, 29 and 25 m/s (the left lane is fastest). Two-way has two oncoming lanes on the left and two going your way on the right.
 - Spawning is based on distance, not time. Each lane tracks how quickly its next car would close with you; when it reaches the required gap, the car appears at `SPAWN_Z` (600 m ahead, hidden by fog). Faster closing traffic and longer cars need more room. The extra space shrinks faster as the run goes on, but never cuts into the safety minimum. Cars placed at the start use the same checks.
-- Fairness: the minimum gap leaves time to react and steer into another lane, plus room for hard braking. Spawn checks leave an escape lane open against the game's 140 m/s top speed, even before you reach that speed. Lane-changing cars signal first and only move when there is room beside and ahead of them.
+- Fairness: the minimum gap leaves time to react and steer into another lane, plus room for hard braking. Spawn checks leave an escape lane open against the game's 125 m/s nitro top speed, even before you reach it. Lane-changing cars signal first and only move when there is room beside and ahead of them.
 - Behaviour: cars slow for whatever is ahead in their lane (including you and police cars), brake hard for wrecks and pedestrians crossing, and now and then change lanes after signalling for 1.1 s.
 - Cars are removed once they're more than 60 m behind or 900 m ahead.
 - Close calls: the moment a car passes you, if the side gap is under 1.15 m and the closing speed is over 9 m/s, `closeCall` gives you points, grows your combo (3.2 s window, up to x12) and tops up nitro. Oncoming cars score double.
@@ -685,7 +685,7 @@ Testing aid: `?ppltest` puts a pedestrian, cyclist and motorbike in your path ev
 
 ### 7.10 Driving and camera
 
-- Acceleration: `a = k * (1 - (speed/vmax)^2)`, where `k` is 15 (30 with nitro) and `vmax` is 105 m/s (140 with nitro). It's strong at low speed and fades smoothly toward the top.
+- Acceleration: `a = k * (1 - (speed/vmax)^2)`, where `k` is 15 (30 with nitro) and `vmax` is 90 m/s (125 with nitro). That's 324 km/h normally and 450 km/h with nitro. Acceleration is strong at low speed and fades smoothly toward the top.
 - Nitro: a boost needs at least 5% in the tank to start. Once the tank runs dry, `P.nosLock` blocks nitro until it refills to 15%, and the bar turns grey. The flames, camera pull-back and field-of-view kick follow `P.boostK`, which eases in and out instead of switching on and off. (Without the lock, holding the key on an empty tank used to fire the boost for single frames as the slow refill crossed the threshold, which flashed the flames.)
 - Steering sets a sideways speed of `4.5 + min(10, speed * 0.11)` m/s, so you change lanes faster at high speed. Not realistic at all, and it's exactly why it's fun.
 - The body rolls into turns and pitches when you accelerate and brake, the front wheels turn, and all the wheels spin.
@@ -695,13 +695,13 @@ Testing aid: `?ppltest` puts a pedestrian, cyclist and motorbike in your path ev
   - **Bonnet.** Mounted on the bonnet.
 
   All three lag sideways behind the car and shake a little at speed. Most of the feeling of speed comes from the field-of-view change.
-- Audio (`setEngine`): three oscillators through a low-pass filter. The pitch follows a 6-gear table so it rises and drops on "gear changes". Wind noise grows with the square of your speed.
+- Audio (`setEngine`): three oscillators through a low-pass filter. The pitch follows a 6-gear table so it rises and drops on "gear changes"; its top gear follows the nitro speed cap. Wind noise grows with the square of your speed.
 
 ### 7.11 Tuning numbers
 
 | What | Where | Current value |
 |---|---|---|
-| Top speed / with nitro | `drive`, `vmax` | 105 / 140 m/s |
+| Top speed / with nitro | `PLAYER_SPEED` | 90 / 125 m/s (324 / 450 km/h) |
 | Acceleration / with nitro | `drive`, `a` | 15 / 30 |
 | Braking | `drive` | -28 m/s² |
 | Nitro burn / passive refill | `drive` | 0.22 / 0.015 per second |
@@ -710,7 +710,7 @@ Testing aid: `?ppltest` puts a pedestrian, cyclist and motorbike in your path ev
 | Close-call gap / minimum closing speed | `updateTraffic` | 1.15 m / 9 m/s |
 | Lane speeds | `build`, `lanes` | see 7.6 |
 | Traffic density ramp | `density` | 1 to 1.9 over 9 km |
-| Kinematic traffic safety tests | `tools/test-redline-traffic.js` | 30, 90, 105 and 140 m/s; same-lane, lateral and wall cases |
+| Kinematic traffic safety tests | `tools/test-redline-traffic.js` | 30, 85, 90, 105 and 125 m/s; same-lane, lateral and wall cases |
 | Max traffic cars | `updateTraffic` | 34 |
 | Vehicle mix | `TYPES` | 3 sedan, 2 hatch, 2 SUV, van, truck, sports |
 | Slow motion | main loop | 0.2x for 1.1 s |
@@ -720,9 +720,9 @@ Testing aid: `?ppltest` puts a pedestrian, cyclist and motorbike in your path ev
 | Mix of people | `spawnPerson` | 30% walk, 12% cross, 30% cycle, 28% moto |
 | Cost of hitting someone | `hitByPlayer` | 12 damage (26 moto), -4% speed (-12% moto), -300 points |
 | Near-miss gap | `updatePeople` | 1.0 m |
-| Heat gain | `updateCops` | one level per 32 s (1.5x faster above 300 km/h), +0.1 per scrape, +0.3 per person hit, +0.25 per takedown, -0.2 per cop lost |
+| Heat gain | `pursuit.js`, `updateCops` | steady time-based rise, faster above 300 km/h; close calls, wrong-way driving and takedowns add bounded heat; clean escapes cool it |
 | Police alive per heat level | `MAX_COPS` | 1 / 2 / 2 / 3 / 4 |
-| Police top speed | `copVmax` | 86 + 6 per level m/s (92 to 116) |
+| Police top speed | `copVmax` | capped 10 m/s below the damage-adjusted nitro speed (92 to 115 m/s undamaged) |
 | Ram damage / cooldown | `updateCops` | 4 + 0.3 × `dv` / 2.2 s |
 | BUSTED | `updateCops` | a cop between 10 m behind and 14 m ahead, you under 15 m/s, for 2.4 s |
 | Takedown / losing a cop | `takedown`, `updateCops` | 1000 × heat level and 30% nitro / 400 points |
@@ -733,7 +733,9 @@ The Police row on the start panel turns this on (`copsOn`, saved as `ubg:redline
 
 **The car.** `RL.makeCop` (see 7.4). Each lamp on the light bar has a dim housing and a bright copy that's shown or hidden, and `game.js` adds a soft additive glow sprite over each side. The lamps double-flash red, then blue. There are no real lights in the scene for this, on purpose. Adding a light mid-run changes the light count, which makes three.js recompile every material and causes a stutter.
 
-**Heat.** `heat` builds up over time, faster above 300 km/h, and jumps when you scrape cars, hit people or take down police. Losing a cop brings it down a little. `heatLvl()` turns it into a level from 1 to 5, which sets how many police can be chasing you (`MAX_COPS`) and how fast they are (`copVmax`). From level 3, some police come at you from ahead out of the fog instead of from behind.
+**Heat.** Heat rises slowly while you drive, faster above 300 km/h. Close calls, head-on misses, combos, sustained wrong-way driving and takedowns can push it up sooner, but event gains are capped so one burst cannot jump you straight to five stars. Losing a cop lowers heat a little. If you break contact and drive cleanly, heat starts to fall after a short cooldown. The bar under the stars shows progress to the next level.
+
+Each star also changes the kind of pressure: level 1 starts with a patrol, level 2 brings backup, level 3 can send an interceptor from ahead, and levels 4–5 add more coordinated pressure and up to four active police cars. The game announces heat-level changes so you can feel the chase escalate or cool down.
 
 On screen you'll see stars for the heat level, a BUSTED meter that fills when you're in trouble, and a red and blue glow along the bottom edge when a cop is right behind you (`#copwarn`), since even the wide camera can't see far back.
 
@@ -747,7 +749,7 @@ On screen you'll see stars for the heat level, a BUSTED meter that fills when yo
 **Fairness rules.** These are written at the top of the police section in `game.js` too:
 - Police only appear out of sight (75 m behind, or at the fog line ahead) and in a lane that's clear of traffic.
 - Their closing speed is capped near contact, as described above.
-- At every heat level their top speed is lower than your top speed with nitro, so you can always get away.
+- Their top speed stays below your damage-adjusted nitro speed, so you keep a way to escape.
 - You only get busted if a cop is close, you're crawling, and it lasts 2.4 s. The meter drains again as soon as you get moving.
 
 **How a run ends.** Damage from being rammed can wreck you like any other damage. If you get busted (`busted`), your car stops, the police park around you (`BUSTED_SLOTS`), and the camera circles until the GAME OVER panel shows "BUSTED". To escape, stay fast: a cop that falls 230 m behind gives up and you get 400 points ("LOST ONE").
@@ -801,6 +803,7 @@ NODE_PATH=$(npm root -g) node tools/check.js               # homepage and every 
 NODE_PATH=$(npm root -g) node tools/check.js void-swarm    # just the games you name
 SHOTS=/path/to/dir NODE_PATH=$(npm root -g) node tools/check.js   # also save screenshots
 node tools/test-redline-traffic.js                         # Redline kinematic fairness tests
+node tools/test-redline-pursuit.js                         # Redline pursuit heat and phase tests
 ```
 
 It serves the repo itself, opens each page in headless Chromium, starts the game, presses arrows and Space, clicks around, restarts once, and reports any JavaScript error, console error or missing file. It exits with code 1 if anything fails, and it also checks that every game in the catalogue has a thumbnail.
@@ -930,7 +933,7 @@ Add an entry to `SPECS` in `cars.js` with the five curves plus `L, W, H, wheelR,
 See 7.5.
 
 ### Tune the police in Redline Highway
-Start with the police rows of the tuning table in 7.11. Play with `?coptest` to see a chase quickly, then play a normal run with traffic, since traffic is what makes police crash and get stuck. Keep the police top speed below the player's nitro top speed, or escaping stops being possible.
+Start with the police rows of the tuning table in 7.11. Play with `?coptest` to see a chase quickly, then play a normal run with traffic, since traffic is what makes police crash and get stuck. Keep police slower than the player's damage-adjusted nitro speed, or escaping stops being possible.
 
 ### Add an upgrade to Void Swarm
 Add an object to the `UPGRADES` array: `{ id, name, desc, ic, c, max, apply }`. `apply` changes the player `P`. If it needs new behaviour, add a field to `P` in `reset()` and read it in `update`. The level-up cards and keyboard shortcuts pick it up automatically.
