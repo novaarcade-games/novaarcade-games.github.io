@@ -613,7 +613,7 @@ Wheels are cylinders with three material slots: tyre on the side and an alloy te
 ### 7.6 Traffic (`updateTraffic`)
 
 - Lanes are `{ x, dir, speed }`. A `dir` of +1 travels with you, -1 comes toward you. One-way traffic has four lanes going your way at 37, 33, 29 and 25 m/s (the left lane is fastest). Two-way has two oncoming lanes on the left and two going your way on the right.
-- Spawning is based on distance, not time. Each lane tracks how quickly its next car would close with you; when it reaches the required gap, the car appears at `SPAWN_Z` (600 m ahead, hidden by fog). Faster closing traffic and longer cars need more room. Density adds a random extra gap, but never cuts into the safety minimum. Cars placed at the start use the same checks.
+- Spawning is based on distance, not time. Each lane tracks how quickly its next car would close with you; when it reaches the required gap, the car appears at `SPAWN_Z` (600 m ahead, hidden by fog). Faster closing traffic and longer cars need more room. The extra space shrinks faster as the run goes on, but never cuts into the safety minimum. Cars placed at the start use the same checks.
 - Fairness: the minimum gap leaves time to react and steer into another lane, plus room for hard braking. Spawn checks leave an escape lane open against the game's 140 m/s top speed, even before you reach that speed. Lane-changing cars signal first and only move when there is room beside and ahead of them.
 - Behaviour: cars slow for whatever is ahead in their lane (including you and police cars), brake hard for wrecks and pedestrians crossing, and now and then change lanes after signalling for 1.1 s.
 - Cars are removed once they're more than 60 m behind or 900 m ahead.

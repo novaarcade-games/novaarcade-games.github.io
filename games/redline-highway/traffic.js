@@ -29,7 +29,7 @@
 
   function spawnGap(speed, npcSignedSpeed, playerHalfLength, npcHalfLength, extra, density) {
     return playerGap(speed, npcSignedSpeed, playerHalfLength, npcHalfLength) +
-      Math.max(0, extra) / Math.max(1, density);
+      Math.max(0, extra) / Math.pow(Math.max(1, density), 3);
   }
 
   function minLateralGap(halfA, halfB, speed) {

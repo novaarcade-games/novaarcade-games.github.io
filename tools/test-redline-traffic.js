@@ -24,7 +24,11 @@ for (let i = 0; i < speeds.length; i++) {
   for (const density of [1, 1.9]) {
     assert(safety.spawnGap(speed, npcSignedSpeed, 2.25, 2.25, 0, density) >= minimum, 'scheduled headway never falls below its kinematic minimum');
   }
-  assert(safety.spawnGap(speed, npcSignedSpeed, 2.25, 2.25, 90, 1.9) >= minimum, 'density only scales the surplus, never the safety minimum');
+  const earlyGap = safety.spawnGap(speed, npcSignedSpeed, 2.25, 2.25, 90, 1);
+  const middleGap = safety.spawnGap(speed, npcSignedSpeed, 2.25, 2.25, 90, 1.45);
+  const lateGap = safety.spawnGap(speed, npcSignedSpeed, 2.25, 2.25, 90, 1.9);
+  assert(earlyGap > middleGap && middleGap > lateGap && lateGap >= minimum, 'difficulty shrinks only the surplus, never the safety minimum');
+  assert(Math.abs(lateGap - minimum - 90 / Math.pow(1.9, 3)) < 0.0001, 'late-run surplus follows the cubic density taper');
   if (i) assert(minimum > safety.playerGap(speeds[i - 1], npcSignedSpeed, 2.25, 2.25), 'headway scales up with player speed');
 }
 
