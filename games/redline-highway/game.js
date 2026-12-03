@@ -2,7 +2,7 @@
  * one-way or two-way traffic, nitro, close calls and rigid-body crash physics. */
 (function () {
   "use strict";
-  var A = Arcade, sfx = A.sfx, store = A.store, RL = window.RL, PH = RL.PursuitHeat;
+  var A = Arcade, sfx = A.sfx, store = A.store, RL = window.RL, PH = RL.PursuitHeat, playerCollision = RL.PlayerCollision;
   var V3 = THREE.Vector3;
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -1348,18 +1348,20 @@
       var dx = P.x - e.x, dz = -e.z, ox = P.hw + e.hw - Math.abs(dx), oz = P.hl + e.hl - Math.abs(dz);
       if (ox <= 0 || oz <= 0) continue;
       var dv = Math.abs(-P.speed - e.vz), sgn = dx >= 0 ? 1 : -1;
-      if (ox < 0.5 && ox < oz && dv < 30) {
-        // sideswipe: trade paint, lose speed, keep going
-        P.x += sgn * ox; e.x -= sgn * 0.15; P.steer = sgn * 0.5;
+      var contact = playerCollision.classifyTrafficContact(ox, oz, dv, e.dir > 0);
+      if (contact === "sideswipe") {
+        var severity = clamp(dv / 80, 0, 1);
+        P.x += sgn * ox * 0.65; e.x -= sgn * (ox * 0.35 + 0.05);
+        P.steer = clamp(P.steer + sgn * (0.2 + severity * 0.45), -1, 1);
         if (P.hitCd <= 0) {
           P.hitCd = 0.35; e.hitCd = 1; e.passed = true;
-          P.speed *= 0.93; P.damage += 9 + dv * 0.7;
+          P.speed *= 1 - (0.05 + severity * 0.08); P.damage += 9 + Math.min(20, dv * 0.45);
           if (copsOn) PH.award(heat, 0.1);
-          sparks(P.x - sgn * P.hw, 0.6, clamp(-dz, -2, 2), 26, sgn * 3, 2, -P.speed * 0.7, 6);
-          shake = Math.max(shake, 0.55); sfx.hit();
-          A.popup("SCRAPE", window.innerWidth / 2, window.innerHeight * 0.44, "#ff8a5a", 16);
+          sparks(P.x - sgn * P.hw, 0.6, clamp(-dz, -2, 2), 26 + severity * 24, sgn * (3 + severity * 2), 2, -P.speed * 0.7, 6 + severity * 3);
+          shake = Math.max(shake, 0.5 + severity * 0.35); sfx.hit();
+          A.popup(severity < 0.35 ? "SCRAPE" : "SIDE IMPACT", window.innerWidth / 2, window.innerHeight * 0.44, "#ff8a5a", 16 + severity * 4);
         }
-      } else if (oz <= ox && dv < 8 && e.dir > 0) {
+      } else if (contact === "bump") {
         // gentle nose-to-tail bump
         var front = dz > 0; // traffic car is ahead of the player
         if (front) { P.speed = Math.max(0, e.speed - 1.5); e.speed += 2; } else { e.speed = Math.max(0, P.speed - 1.5); }

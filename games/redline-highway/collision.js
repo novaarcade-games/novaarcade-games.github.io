@@ -15,4 +15,12 @@
       };
     }
   };
+
+  RL.PlayerCollision = {
+    classifyTrafficContact: function (sideOverlap, lengthOverlap, speedDifference, sameDirection) {
+      if (sideOverlap < lengthOverlap) return "sideswipe";
+      if (sameDirection && speedDifference < 8) return "bump";
+      return "crash";
+    }
+  };
 })();

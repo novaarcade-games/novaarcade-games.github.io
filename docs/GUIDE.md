@@ -625,11 +625,11 @@ Contact is checked with simple overlapping boxes, then sorted by how the cars ov
 
 | Case | When | What happens |
 |---|---|---|
-| Sideswipe | sideways overlap under 0.5 m and smaller than the lengthwise overlap, `dv` under 30 | pushed apart, lose 7% speed, some damage, sparks |
+| Sideswipe | sideways overlap is smaller than the lengthwise overlap, at any `dv` | pushed apart with a steering kick; speed loss and damage scale with impact, plus sparks; no immediate wreck |
 | Nose-to-tail bump | lengthwise contact, `dv` under 8, same direction | speeds matched, a little damage |
-| Crash | anything else | `crash(e)` |
+| Crash | other lengthwise contacts | `crash(e)` |
 
-The guardrails stop you sideways, scrub off speed and add damage over time. At 100 damage, `crash(null)` spins you out with no other car involved. `hitCd` cooldowns stop one contact from counting every single frame.
+The guardrails stop you sideways, scrub off speed and add damage over time. At 100 damage, `crash(null)` spins you out with no other car involved; damage accumulated through impacts can still reach this limit. `hitCd` cooldowns stop one contact from counting every single frame.
 
 This graded response matters. Dying the instant you touch anything at 300 km/h feels unfair.
 

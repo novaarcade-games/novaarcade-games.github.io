@@ -7,6 +7,13 @@ const window = {};
 const source = fs.readFileSync(path.join(__dirname, '../games/redline-highway/collision.js'), 'utf8');
 vm.runInNewContext(source, { window, Math });
 const collision = window.RL.NpcCollision;
+const playerCollision = window.RL.PlayerCollision;
+
+assert.strictEqual(playerCollision.classifyTrafficContact(0.8, 3.2, 70, false), 'sideswipe', 'side impacts remain a sideswipe at high closing speeds');
+assert.strictEqual(playerCollision.classifyTrafficContact(0.3, 3.2, 12, true), 'sideswipe', 'broad side contact is treated as an impact, not an instant crash');
+assert.strictEqual(playerCollision.classifyTrafficContact(3.2, 0.8, 7, true), 'bump', 'low-speed same-direction nose-to-tail contact remains a bump');
+assert.strictEqual(playerCollision.classifyTrafficContact(3.2, 0.8, 8, true), 'crash', 'hard lengthwise contact remains a crash');
+assert.strictEqual(playerCollision.classifyTrafficContact(3.2, 0.8, 7, false), 'crash', 'low-speed oncoming lengthwise contact remains a crash');
 
 assert.strictEqual(collision.shouldCull(1, 1, false), true, 'wrecks clear after their off-screen grace period');
 assert.strictEqual(collision.shouldCull(0.79, 1, false), false, 'wrecks remain long enough to show their impact');
