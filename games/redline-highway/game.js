@@ -78,7 +78,7 @@
   var camMode = store.get("redline:cam", 0) % 3; // 0 wide chase (default), 1 close chase, 2 bonnet
   var camX = 0, shake = 0, tagText = "";
 
-  var SPAWN_Z = -600, TYPES = ["sedan", "sedan", "sedan", "hatch", "hatch", "suv", "suv", "van", "truck", "sports"];
+  var SPAWN_Z = -600, MAX_PLAYER_SPEED = 140, TYPES = ["sedan", "sedan", "sedan", "hatch", "hatch", "suv", "suv", "van", "truck", "sports"];
 
   /* ------------------------------------------------------------- effects */
   var SPN = 500, spPos, spVel, spLife, spCol, spGeo, spPts, spNext = 0, tmpC = new THREE.Color();
@@ -218,11 +218,12 @@
     e.mesh.quaternion.identity();
     return e;
   }
-  function spawn(lane, z) {
-    var type = TYPES[(Math.random() * TYPES.length) | 0];
+  function spawn(lane, z, plan) {
+    plan = plan || makeTrafficPlan(lane);
+    var type = plan.type;
     var e = getCar(type);
     e.lane = lane; e.dir = lane.dir; e.x = lane.x; e.z = z; e.lat = 0;
-    e.speed = e.cruise = (lane.speed + rnd(-2.5, 2.5)) * (type === "truck" ? 0.86 : type === "sports" ? 1.12 : 1);
+    e.speed = e.cruise = plan.speed;
     e.vz = -e.dir * e.speed;
     e.passed = false; e.body = null; e.changeT = rnd(4, 16); e.target = null; e.blink = 0; e.hitCd = 0;
     e.car.blinkL.visible = e.car.blinkR.visible = false;
@@ -241,11 +242,31 @@
     traffic.length = 0;
   }
   function density() { return 1 + Math.min(1, dist / 9000) * 0.9; }
+  var trafficSafety = RL.TrafficSafety;
+  function makeTrafficPlan(lane) {
+    var type = TYPES[(Math.random() * TYPES.length) | 0];
+    var spec = RL.SPECS[type];
+    var speed = (lane.speed + rnd(-2.5, 2.5)) * (type === "truck" ? 0.86 : type === "sports" ? 1.12 : 1);
+    var extra = rnd(0, 90);
+    return {
+      type: type, speed: speed, extra: extra,
+      gap: trafficSafety.spawnGap(P.speed, lane.dir * speed, P.hl, spec.L / 2, extra, density())
+    };
+  }
   function prefill() {
     lanes.forEach(function (l) {
       var z = -rnd(90, 200);
-      while (z > SPAWN_Z) { spawn(l, z); z -= rnd(70, 200); }
-      l.acc = 0; l.gap = rnd(60, 190);
+      l.acc = 0;
+      l.next = makeTrafficPlan(l);
+      while (z > SPAWN_Z) {
+        var spec = RL.SPECS[l.next.type];
+        var candidate = { signedSpeed: l.dir * l.next.speed, hl: spec.L / 2 };
+        if (trafficSafety.canSpawn(l, z, candidate, traffic, lanes, P.speed, P.hl, MAX_PLAYER_SPEED)) {
+          spawn(l, z, l.next);
+          l.next = makeTrafficPlan(l);
+        }
+        z -= l.next.gap + rnd(10, 65) / density();
+      }
     });
   }
 
@@ -253,19 +274,25 @@
     var i, j, e, o, driving = state === "drive";
     // spawning
     if (driving && !copTest) {
-      var nFwd = 0;
-      for (i = 0; i < lanes.length; i++) if (lanes[i].dir > 0) nFwd++;
       for (i = 0; i < lanes.length; i++) {
-        var l = lanes[i], closing = frameV - l.dir * l.speed;
+        var l = lanes[i], plan = l.next || (l.next = makeTrafficPlan(l));
+        var spec = RL.SPECS[plan.type];
+        plan.gap = trafficSafety.spawnGap(P.speed, l.dir * plan.speed, P.hl, spec.L / 2, plan.extra, density());
+        var closing = frameV - l.dir * plan.speed;
         if (closing <= 0) continue;
         l.acc += closing * dt;
-        if (l.acc < l.gap || traffic.length >= 34) continue;
-        // never build a wall across every lane of a direction
-        var near = 0;
-        for (j = 0; j < traffic.length; j++) if (traffic[j].dir === l.dir && traffic[j].lane !== l && traffic[j].z < SPAWN_Z + 55) near++;
-        if (near >= (l.dir > 0 ? nFwd : lanes.length - nFwd) - 1) continue;
-        spawn(l, SPAWN_Z);
-        l.acc = 0; l.gap = rnd(60, 200) / density();
+        if (l.acc < plan.gap || traffic.length >= 34) {
+          l.acc = Math.min(l.acc, plan.gap);
+          continue;
+        }
+        var candidate = { signedSpeed: l.dir * plan.speed, hl: spec.L / 2 };
+        if (!trafficSafety.canSpawn(l, SPAWN_Z, candidate, traffic, lanes, P.speed, P.hl, MAX_PLAYER_SPEED)) {
+          l.acc = Math.min(l.acc, plan.gap);
+          continue;
+        }
+        spawn(l, SPAWN_Z, plan);
+        l.acc = 0;
+        l.next = makeTrafficPlan(l);
       }
     }
     for (i = traffic.length - 1; i >= 0; i--) {
@@ -309,7 +336,17 @@
           if (lanes[li - 1] && lanes[li - 1].dir === e.dir) opts.push(lanes[li - 1]);
           if (lanes[li + 1] && lanes[li + 1].dir === e.dir) opts.push(lanes[li + 1]);
           var nl = opts[(Math.random() * opts.length) | 0], free = !!nl && e.z < -40 && e.z > -380;
-          for (j = 0; free && j < traffic.length; j++) if (traffic[j] !== e && Math.abs(traffic[j].x - nl.x) < 2.2 && Math.abs(traffic[j].z - e.z) < 24) free = false;
+          var changeTime = 1.1 + 3.6 / 2.4;
+          for (j = 0; free && j < traffic.length; j++) {
+            var other = traffic[j];
+            if (other === e || other.body) continue;
+            var xGap = Math.abs(other.x - nl.x);
+            var lateralGap = trafficSafety.minLateralGap(e.hw, other.hw, e.speed);
+            var longitudinalGap = trafficSafety.minLongGap(Math.abs(e.vz - other.vz), e.hl, other.hl, changeTime);
+            if (xGap < lateralGap && Math.abs(other.z - e.z) < longitudinalGap) free = false;
+          }
+          if (free && driving && Math.abs(P.x - nl.x) < trafficSafety.minLateralGap(P.hw, e.hw, P.speed) &&
+            Math.abs(e.z) < trafficSafety.minLongGap(Math.abs(P.speed + e.vz), P.hl, e.hl, changeTime)) free = false;
           if (free) { e.target = nl; e.blink = 1.1; }
         }
       }
@@ -1143,7 +1180,7 @@
     } else P.nitro = Math.min(1, P.nitro + 0.015 * dt);
     P.boostK += ((P.boosting ? 1 : 0) - P.boostK) * Math.min(1, dt * (P.boosting ? 14 : 6));
 
-    var vmax = (P.boosting ? 140 : 105) * (1 - Math.max(0, P.damage - 50) / 50 * 0.35), a;//default max speed: 128(nitro), 100(normal max speed) (meters per second)
+    var vmax = (P.boosting ? MAX_PLAYER_SPEED : 105) * (1 - Math.max(0, P.damage - 50) / 50 * 0.35), a;
     if (brake) a = -28;
     else if (gas) a = (P.boosting ? 30 : 15) * (1 - Math.pow(P.speed / vmax, 2));
     else a = -(1.5 + P.speed * 0.014);

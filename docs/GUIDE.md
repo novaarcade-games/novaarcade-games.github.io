@@ -406,7 +406,7 @@ Fonts: Orbitron for titles and labels, Rajdhani for body text, Exo 2 for numbers
 Randomly generated content should never put the player in an impossible spot, so each generator follows a rule:
 
 - Gravity Flip (`gen`): when the next hazard is on the other surface, the gap is at least `speed * 0.5 + player size + margin`, which is the distance covered during one flip.
-- Redline (spawning in `updateTraffic`): a car never spawns into a lane if the other lanes going the same way are already busy near the spawn point, so traffic can't form a solid wall.
+- Redline (traffic spawning): check each car's size and closing speed before placing it, and keep an escape lane open. Use the same checks for cars placed at the start as for cars spawned later.
 - Redline police (`spawnCop`): cops only appear out of sight and in a lane that's clear of traffic.
 - Block Blitz (`newPiece`): the fuller the board, the more often it re-rolls large pieces.
 - Glow Serpent and the other spawners: keep trying until a free spot turns up.
@@ -613,8 +613,9 @@ Wheels are cylinders with three material slots: tyre on the side and an alloy te
 ### 7.6 Traffic (`updateTraffic`)
 
 - Lanes are `{ x, dir, speed }`. A `dir` of +1 travels with you, -1 comes toward you. One-way traffic has four lanes going your way at 37, 33, 29 and 25 m/s (the left lane is fastest). Two-way has two oncoming lanes on the left and two going your way on the right.
-- Spawning is based on distance, not time. Each lane adds up its closing speed (`frameV - dir * speed`), and once that passes the lane's `gap`, a car appears at `SPAWN_Z` (600 m ahead, hidden by fog). Gaps shrink as `density()` rises from 1 to 1.9 over 9 km.
-- Behaviour: cars slow for whatever is ahead in their lane (including you and police cars), brake hard for wrecks and pedestrians crossing, and now and then change lanes after signalling for 1.1 s, but only if the target lane is clear for 24 m either side.
+- Spawning is based on distance, not time. Each lane tracks how quickly its next car would close with you; when it reaches the required gap, the car appears at `SPAWN_Z` (600 m ahead, hidden by fog). Faster closing traffic and longer cars need more room. Density adds a random extra gap, but never cuts into the safety minimum. Cars placed at the start use the same checks.
+- Fairness: the minimum gap leaves time to react and steer into another lane, plus room for hard braking. Spawn checks leave an escape lane open against the game's 140 m/s top speed, even before you reach that speed. Lane-changing cars signal first and only move when there is room beside and ahead of them.
+- Behaviour: cars slow for whatever is ahead in their lane (including you and police cars), brake hard for wrecks and pedestrians crossing, and now and then change lanes after signalling for 1.1 s.
 - Cars are removed once they're more than 60 m behind or 900 m ahead.
 - Close calls: the moment a car passes you, if the side gap is under 1.15 m and the closing speed is over 9 m/s, `closeCall` gives you points, grows your combo (3.2 s window, up to x12) and tops up nitro. Oncoming cars score double.
 
@@ -709,6 +710,7 @@ Testing aid: `?ppltest` puts a pedestrian, cyclist and motorbike in your path ev
 | Close-call gap / minimum closing speed | `updateTraffic` | 1.15 m / 9 m/s |
 | Lane speeds | `build`, `lanes` | see 7.6 |
 | Traffic density ramp | `density` | 1 to 1.9 over 9 km |
+| Kinematic traffic safety tests | `tools/test-redline-traffic.js` | 30, 90, 105 and 140 m/s; same-lane, lateral and wall cases |
 | Max traffic cars | `updateTraffic` | 34 |
 | Vehicle mix | `TYPES` | 3 sedan, 2 hatch, 2 SUV, van, truck, sports |
 | Slow motion | main loop | 0.2x for 1.1 s |
@@ -798,6 +800,7 @@ Then:
 NODE_PATH=$(npm root -g) node tools/check.js               # homepage and every game
 NODE_PATH=$(npm root -g) node tools/check.js void-swarm    # just the games you name
 SHOTS=/path/to/dir NODE_PATH=$(npm root -g) node tools/check.js   # also save screenshots
+node tools/test-redline-traffic.js                         # Redline kinematic fairness tests
 ```
 
 It serves the repo itself, opens each page in headless Chromium, starts the game, presses arrows and Space, clicks around, restarts once, and reports any JavaScript error, console error or missing file. It exits with code 1 if anything fails, and it also checks that every game in the catalogue has a thumbnail.
